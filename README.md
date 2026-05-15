@@ -165,5 +165,6 @@ The `-i` flag is required: the server speaks JSON-RPC over stdin/stdout.
 - `kill-pane` - Kill a tmux pane by ID
 - `send-keys` - Send raw key presses to a tmux pane (e.g. `C-c` to interrupt, `Escape`, arrow keys)
 - `execute-command` - Execute a command in a tmux pane
+- `execute-command-wait` - Execute a command and wait for its result in a single call
 - `get-command-result` - Get the result of an executed command
 
