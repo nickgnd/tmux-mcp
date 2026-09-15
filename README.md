@@ -11,6 +11,7 @@ Model Context Protocol server that enables AI assistants to interact with and vi
 - Create new tmux sessions and windows
 - Split panes horizontally or vertically with customizable sizes
 - Kill tmux sessions, windows, and panes
+- Send raw key presses to a pane, e.g. `C-c` to interrupt a running process
 
 Check out this short video to get excited!
 
@@ -96,6 +97,7 @@ The MCP server needs to know the shell only when executing commands, to properly
 - `kill-session` - Kill a tmux session by ID
 - `kill-window` - Kill a tmux window by ID
 - `kill-pane` - Kill a tmux pane by ID
+- `send-keys` - Send raw key presses to a tmux pane (e.g. `C-c` to interrupt, `Escape`, arrow keys)
 - `execute-command` - Execute a command in a tmux pane
 - `get-command-result` - Get the result of an executed command
 

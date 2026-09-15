@@ -356,3 +356,55 @@ function getEndMarkerText(): string {
     : `${endMarkerPrefix}$?`;
 }
 
+
+// Key names that tmux's `send-keys` understands, in addition to single characters.
+// See the KEYS section of tmux(1). Both the short (`DC`, `NPage`) and long
+// (`Delete`, `PageDown`) spellings are accepted by tmux.
+const tmuxNamedKeys = [
+  'Up', 'Down', 'Left', 'Right',
+  'BSpace', 'BTab', 'DC', 'Delete', 'End', 'Enter', 'Escape', 'Home',
+  'IC', 'Insert', 'NPage', 'PageDown', 'PPage', 'PageUp', 'Space', 'Tab',
+  'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'
+];
+
+const tmuxNamedKeySet = new Set(tmuxNamedKeys);
+
+/**
+ * Check whether a string is a key specification tmux will interpret as a key
+ * press: zero or more `C-` (ctrl), `M-` (meta/alt) or `S-` (shift) modifiers,
+ * followed by either a named key or a single character.
+ *
+ * This matters because tmux does not reject unknown key names -- it types them
+ * as literal text. Without this check, `send-keys` with a plausible-looking but
+ * wrong name (`Ctrl-C`, `ESC`) silently writes that text into the pane instead
+ * of pressing anything.
+ */
+export function isTmuxKey(key: string): boolean {
+  const match = /^((?:[CMS]-)*)(.+)$/s.exec(key);
+  if (!match) return false;
+
+  const base = match[2];
+  if (tmuxNamedKeySet.has(base)) return true;
+
+  // A single printable character (counted by code point, so non-BMP characters
+  // such as emoji are still a single key).
+  return Array.from(base).length === 1 && !/[\s\p{Cc}]/u.test(base);
+}
+
+/**
+ * Send one or more key presses to a pane, without appending Enter.
+ */
+export async function sendKeys(paneId: string, keys: string[]): Promise<void> {
+  const invalid = keys.filter(key => !isTmuxKey(key));
+  if (invalid.length > 0) {
+    throw new Error(
+      `Not valid tmux key names: ${invalid.map(key => JSON.stringify(key)).join(', ')}. ` +
+      `Use a single character, one of ${tmuxNamedKeys.join(', ')}, ` +
+      `or those prefixed with C- (ctrl), M- (alt) or S- (shift), e.g. "C-c".`
+    );
+  }
+
+  for (const key of keys) {
+    await executeTmux(['send-keys', '-t', paneId, key]);
+  }
+}
