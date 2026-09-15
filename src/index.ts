@@ -343,6 +343,35 @@ server.tool(
   }
 );
 
+// Send keys to a pane - Tool
+server.tool(
+  "send-keys",
+  "Send raw key presses to a tmux pane without running a command or pressing Enter. Use this for terminal control: interrupt a running process with `C-c`, send EOF with `C-d`, suspend with `C-z`, clear the current line with `C-u`, leave an editor mode with `Escape`, or navigate a TUI with arrow keys. Keys are sent in order, so `[\"C-c\", \"C-c\"]` presses Ctrl-C twice. Unlike `execute-command`, the input is validated as key names, so a wrong name is reported as an error instead of being typed into the pane as text.",
+  {
+    paneId: z.string().describe("ID of the tmux pane"),
+    keys: z.array(z.string()).min(1).describe("Keys to press, in order. Each is a single character (e.g. \"q\"), a named key (Up, Down, Left, Right, Enter, Escape, Space, Tab, BSpace, BTab, Delete, Insert, Home, End, PageUp, PageDown, F1-F12), or either of those with C- (ctrl), M- (alt) or S- (shift) modifiers, e.g. \"C-c\", \"M-x\", \"S-Up\".")
+  },
+  async ({ paneId, keys }) => {
+    try {
+      await tmux.sendKeys(paneId, keys);
+      return {
+        content: [{
+          type: "text",
+          text: `Sent ${keys.length === 1 ? "key" : "keys"} to pane ${paneId}: ${keys.join(" ")}\n\nUse 'capture-pane' to see the result.`
+        }]
+      };
+    } catch (error) {
+      return {
+        content: [{
+          type: "text",
+          text: `Error sending keys: ${error instanceof Error ? error.message : error}`
+        }],
+        isError: true
+      };
+    }
+  }
+);
+
 // Execute command in pane - Tool
 server.tool(
   "execute-command",
