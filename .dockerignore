@@ -1,0 +1,11 @@
+.git
+.github
+node_modules
+build
+test
+.claude
+*.md
+!README.md
+.DS_Store
+*.log
+ssh_key*

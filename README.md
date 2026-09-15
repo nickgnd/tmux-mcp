@@ -78,6 +78,31 @@ Or in the Claude Desktop JSON config:
 
 The MCP server needs to know the shell only when executing commands, to properly read its exit status.
 
+### Running in Docker
+
+A `Dockerfile` is included, mainly so the server can be built and inspected in a
+self-contained environment:
+
+```sh
+docker build -t tmux-mcp .
+```
+
+```json
+"mcpServers": {
+  "tmux": {
+    "command": "docker",
+    "args": ["run", "--rm", "-i", "tmux-mcp"]
+  }
+}
+```
+
+Note what this does and does not give you: the container runs its own tmux, so the server
+sees the sessions **inside the container**, not the ones on your machine. That is useful as
+a sandbox for letting an assistant run commands, but it is not the way to observe your own
+terminal — for that, run the server directly with `npx` as above.
+
+The `-i` flag is required: the server speaks JSON-RPC over stdin/stdout.
+
 ## Available Resources
 
 - `tmux://sessions` - List all tmux sessions
