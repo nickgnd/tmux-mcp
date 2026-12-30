@@ -88,3 +88,21 @@ test("lists no panes when tmux has no sessions", async () => {
   t.tmux("kill-session", "-t", "main");
   assert.deepEqual((await t.client.listResources()).resources.map(({ uri }) => uri), ["tmux://sessions"]);
 });
+
+test("accepts only a number of lines that tmux can use", async () => {
+  // Beyond 2 ** 31, tmux ignores the number and captures only the visible lines
+  for (const lines of ["0", "-5", "1.5", "abc", "10abc", " ", "2147483649", "9".repeat(340)]) {
+    const { text, isError } = await t.call("capture-pane", { paneId: t.paneId, lines });
+    assert.equal(isError, true, lines);
+    assert.match(text, /lines must be a whole number/);
+  }
+});
+
+test("captures the visible lines and the given lines of history", async () => {
+  await t.finished(await t.execute("seq 1 400"));
+  const capture = async lines => (await t.call("capture-pane", { paneId: t.paneId, lines })).text;
+  const count = async lines => (await capture(lines)).split("\n").length;
+  assert.equal(await count("010") - await count("1"), 9);
+  assert.equal(await capture(""), await capture("200"));
+  assert.match(await capture("2147483648"), /^1$/m);
+});
