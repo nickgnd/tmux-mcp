@@ -238,7 +238,7 @@ const startMarker = (commandId: string) => `TMUX_MCP_START_${commandId.slice(0, 
 const endMarker = (commandId: string) => `TMUX_MCP_DONE_${commandId.slice(0, 8)}_`;
 
 // Commands sent while another one is running are printed by the terminal inside its output
-const typedCommands = /echo "TMUX_MCP_START_\w{8}"; .*?; echo "TMUX_MCP_DONE_\w{8}_\$(\?|status)\."\n?/g;
+const typedCommands = /echo "TMUX_MCP_START_(\w{8})"; .*?; echo "TMUX_MCP_DONE_\w{8}_\$(\?|status)\."\n?/g;
 
 // Execute a command in a tmux pane and track its execution
 export async function executeCommand(paneId: string, command: string, rawMode?: boolean, noEnter?: boolean): Promise<string> {
@@ -250,8 +250,8 @@ export async function executeCommand(paneId: string, command: string, rawMode?: 
     fullCommand = command;
   } else {
     const exitCode = shellConfig.type === 'fish' ? '$status' : '$?';
-    const withoutFinalSemicolon = command.replace(/(?<!\\);\s*$/, '');
-    fullCommand = `echo "${startMarker(commandId)}"; ${withoutFinalSemicolon}; echo "${endMarker(commandId)}${exitCode}."`;
+    const trimmedCommand = command.replace(/\n+$/, '').replace(/(?<!\\);\s*$/, '');
+    fullCommand = `echo "${startMarker(commandId)}"; ${trimmedCommand}; echo "${endMarker(commandId)}${exitCode}."`;
   }
 
   // Store command in tracking map
@@ -299,14 +299,21 @@ export async function checkCommandStatus(commandId: string): Promise<CommandExec
   const end = content.match(new RegExp(`${endMarker(commandId)}(\\d+)\\.`));
   if (!end) return command;
 
-  const startIndex = content.lastIndexOf(startMarker(commandId));
-  const output = startIndex === -1
-    ? `[Start of the output not captured]\n${content.slice(0, end.index)}`
-    : content.slice(content.indexOf('\n', startIndex) + 1, end.index);
+  // The typed start marker is followed by a quote, the printed one is not
+  const beforeEnd = content.slice(0, end.index);
+  const start = beforeEnd.match(new RegExp(`[\\s\\S]*${startMarker(commandId)}(?!").*\\n`));
+  const output = start
+    ? beforeEnd.slice(start[0].length)
+    : `[Start of the output not captured]\n${beforeEnd}`;
+
+  const ids = getActiveCommandIds();
+  const laterIds = ids.slice(ids.indexOf(commandId) + 1).map(id => id.slice(0, 8));
 
   command.exitCode = parseInt(end[1], 10);
   command.status = command.exitCode === 0 ? 'completed' : 'error';
-  command.result = output.replace(typedCommands, '').trimEnd();
+  command.result = output
+    .replace(typedCommands, (text, id) => laterIds.includes(id) ? '' : text)
+    .trimEnd();
 
   return command;
 }
