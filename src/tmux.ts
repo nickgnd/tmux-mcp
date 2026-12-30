@@ -56,10 +56,11 @@ export function setShellConfig(config: { type: string }): void {
  * Execute a tmux command and return the result.
  * Uses execFile to pass arguments directly without shell interpretation,
  * preventing command injection.
+ * Without -u, tmux replaces accents and symbols with _ when no language is set.
  */
 export async function executeTmux(args: string[]): Promise<string> {
   try {
-    const { stdout } = await execFile('tmux', args.map(escapeTrailingSemicolon));
+    const { stdout } = await execFile('tmux', ['-u', ...args.map(escapeTrailingSemicolon)]);
     return stdout.trim();
   } catch (error: any) {
     throw new Error(`Failed to execute tmux command: ${error.message}`);

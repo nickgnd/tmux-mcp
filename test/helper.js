@@ -16,9 +16,9 @@ const shells = {
 };
 
 // Starts the MCP server against its own tmux server and shell history, so the real ones are never touched.
-export async function start(shell = "bash") {
+export async function start(shell = "bash", extraEnv = {}) {
   const dir = mkdtempSync(join(tmpdir(), "tmux-mcp-"));
-  const env = { ...process.env, TMUX_TMPDIR: dir, HISTFILE: "/dev/null" };
+  const env = { ...process.env, TMUX_TMPDIR: dir, HISTFILE: "/dev/null", ...extraEnv };
   delete env.TMUX;
   delete env.TMUX_PANE;
 

@@ -37,3 +37,10 @@ test("create-session returns the session when tmux changes its name", async () =
   const session = await t.json("create-session", { name: "v1.2:a" });
   assert.match(session.name, /^v1[._]2[:_]a$/);
 });
+
+test("names with accents and symbols are kept when no language is set", async () => {
+  const own = await start("bash", { LC_ALL: "C" });
+  const window = await own.json("create-window", { sessionId: "main", name: "é ❯ 日本" });
+  await own.stop();
+  assert.equal(window.name, "é ❯ 日本");
+});
