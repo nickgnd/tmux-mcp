@@ -237,6 +237,9 @@ const activeCommands = new Map<string, CommandExecution>();
 const startMarker = (commandId: string) => `TMUX_MCP_START_${commandId.slice(0, 8)}`;
 const endMarker = (commandId: string) => `TMUX_MCP_DONE_${commandId.slice(0, 8)}_`;
 
+// Commands sent while another one is running are printed by the terminal inside its output
+const typedCommands = /echo "TMUX_MCP_START_\w{8}"; .*?; echo "TMUX_MCP_DONE_\w{8}_\$(\?|status)\."\n?/g;
+
 // Execute a command in a tmux pane and track its execution
 export async function executeCommand(paneId: string, command: string, rawMode?: boolean, noEnter?: boolean): Promise<string> {
   // Generate unique ID for this command execution
@@ -247,7 +250,8 @@ export async function executeCommand(paneId: string, command: string, rawMode?: 
     fullCommand = command;
   } else {
     const exitCode = shellConfig.type === 'fish' ? '$status' : '$?';
-    fullCommand = `echo "${startMarker(commandId)}"; ${command}; echo "${endMarker(commandId)}${exitCode}."`;
+    const withoutFinalSemicolon = command.replace(/(?<!\\);\s*$/, '');
+    fullCommand = `echo "${startMarker(commandId)}"; ${withoutFinalSemicolon}; echo "${endMarker(commandId)}${exitCode}."`;
   }
 
   // Store command in tracking map
@@ -291,19 +295,18 @@ export async function checkCommandStatus(commandId: string): Promise<CommandExec
     return command;
   }
 
-  // The typed command line contains the markers too, but not followed by a newline or an exit code
+  // The typed command line contains the end marker too, but not followed by an exit code
   const end = content.match(new RegExp(`${endMarker(commandId)}(\\d+)\\.`));
   if (!end) return command;
 
-  const start = `${startMarker(commandId)}\n`;
-  const startIndex = content.lastIndexOf(start);
+  const startIndex = content.lastIndexOf(startMarker(commandId));
   const output = startIndex === -1
     ? `[Start of the output not captured]\n${content.slice(0, end.index)}`
-    : content.slice(startIndex + start.length, end.index);
+    : content.slice(content.indexOf('\n', startIndex) + 1, end.index);
 
   command.exitCode = parseInt(end[1], 10);
   command.status = command.exitCode === 0 ? 'completed' : 'error';
-  command.result = output.trimEnd();
+  command.result = output.replace(typedCommands, '').trimEnd();
 
   return command;
 }
