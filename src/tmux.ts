@@ -362,7 +362,8 @@ export async function executeCommandAndWait(
   while (true) {
     const status = await checkCommandStatus(commandId);
 
-    if (status && status.status !== 'pending') {
+    // A pending command has a result only when it looks interrupted
+    if (status && (status.status !== 'pending' || status.result)) {
       return status;
     }
 
