@@ -87,16 +87,16 @@ export async function isTmuxRunning(): Promise<boolean> {
  * List all tmux sessions
  */
 export async function listSessions(): Promise<TmuxSession[]> {
-  const format = "#{session_id}:#{session_name}:#{?session_attached,1,0}:#{session_windows}";
+  const format = "#{session_id}:#{?session_attached,1,0}:#{session_windows}:#{session_name}";
   const output = await executeTmux(['list-sessions', '-F', format]);
 
   if (!output) return [];
 
   return output.split('\n').map(line => {
-    const [id, name, attached, windows] = line.split(':');
+    const [id, attached, windows, ...name] = line.split(':');
     return {
       id,
-      name,
+      name: name.join(':'),
       attached: attached === '1',
       windows: parseInt(windows, 10)
     };
@@ -119,16 +119,16 @@ export async function findSessionByName(name: string): Promise<TmuxSession | nul
  * List windows in a session
  */
 export async function listWindows(sessionId: string): Promise<TmuxWindow[]> {
-  const format = "#{window_id}:#{window_name}:#{?window_active,1,0}";
+  const format = "#{window_id}:#{?window_active,1,0}:#{window_name}";
   const output = await executeTmux(['list-windows', '-t', sessionId, '-F', format]);
 
   if (!output) return [];
 
   return output.split('\n').map(line => {
-    const [id, name, active] = line.split(':');
+    const [id, active, ...name] = line.split(':');
     return {
       id,
-      name,
+      name: name.join(':'),
       active: active === '1',
       sessionId
     };
@@ -139,17 +139,17 @@ export async function listWindows(sessionId: string): Promise<TmuxWindow[]> {
  * List panes in a window
  */
 export async function listPanes(windowId: string): Promise<TmuxPane[]> {
-  const format = "#{pane_id}:#{pane_title}:#{?pane_active,1,0}";
+  const format = "#{pane_id}:#{?pane_active,1,0}:#{pane_title}";
   const output = await executeTmux(['list-panes', '-t', windowId, '-F', format]);
 
   if (!output) return [];
 
   return output.split('\n').map(line => {
-    const [id, title, active] = line.split(':');
+    const [id, active, ...title] = line.split(':');
     return {
       id,
       windowId,
-      title: title,
+      title: title.join(':'),
       active: active === '1'
     };
   });
@@ -178,9 +178,9 @@ export async function createSession(name: string): Promise<TmuxSession | null> {
  * Create a new window in a session
  */
 export async function createWindow(sessionId: string, name: string): Promise<TmuxWindow | null> {
-  await executeTmux(['new-window', '-t', sessionId, '-n', name]);
+  const windowId = await executeTmux(['new-window', '-P', '-F', '#{window_id}', '-t', sessionId, '-n', name]);
   const windows = await listWindows(sessionId);
-  return windows.find(window => window.name === name) || null;
+  return windows.find(window => window.id === windowId) || null;
 }
 
 /**
@@ -213,24 +213,16 @@ export async function splitPane(
   size?: number
 ): Promise<TmuxPane | null> {
   // Build the split-window args
-  const args = ['split-window', direction === 'horizontal' ? '-h' : '-v', '-t', targetPaneId];
+  const args = ['split-window', '-P', '-F', '#{window_id}:#{pane_id}', direction === 'horizontal' ? '-h' : '-v', '-t', targetPaneId];
 
   // Add size if specified (as percentage)
   if (size !== undefined && size > 0 && size < 100) {
     args.push('-p', String(size));
   }
 
-  // Execute the split command
-  await executeTmux(args);
-
-  // Get the window ID from the target pane to list all panes
-  const windowInfo = await executeTmux(['display-message', '-p', '-t', targetPaneId, '#{window_id}']);
-
-  // List all panes in the window to find the newly created one
-  const panes = await listPanes(windowInfo);
-
-  // The newest pane is typically the last one in the list
-  return panes.length > 0 ? panes[panes.length - 1] : null;
+  const [windowId, paneId] = (await executeTmux(args)).split(':');
+  const panes = await listPanes(windowId);
+  return panes.find(pane => pane.id === paneId) || null;
 }
 
 // Map to track ongoing command executions
