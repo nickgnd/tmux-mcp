@@ -241,7 +241,7 @@ export async function executeCommand(paneId: string, command: string, rawMode?: 
     fullCommand = command;
   } else {
     const exitCode = shellConfig.type === 'fish' ? '$status' : '$?';
-    fullCommand = `echo "${startMarker(commandId)}"; ${command}; echo "${endMarker(commandId)}${exitCode}"`;
+    fullCommand = `echo "${startMarker(commandId)}"; ${command}; echo "${endMarker(commandId)}${exitCode}."`;
   }
 
   // Store command in tracking map
@@ -286,7 +286,7 @@ export async function checkCommandStatus(commandId: string): Promise<CommandExec
   }
 
   // The typed command line contains the markers too, but not followed by a newline or an exit code
-  const end = content.match(new RegExp(`${endMarker(commandId)}(\\d+)`));
+  const end = content.match(new RegExp(`${endMarker(commandId)}(\\d+)\\.`));
   if (!end) return command;
 
   const start = `${startMarker(commandId)}\n`;
