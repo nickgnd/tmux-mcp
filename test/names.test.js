@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { start } from "./helper.js";
+
+let t;
+before(async () => { t = await start(); });
+after(() => t.stop());
+
+test("split-pane returns the new pane", async () => {
+  t.tmux("split-window", "-d", "-t", t.paneId);
+  const before = t.tmux("list-panes", "-t", "main", "-F", "#{pane_id}").split("\n");
+  const pane = await t.json("split-pane", { paneId: t.paneId, direction: "horizontal", size: 30 });
+  assert.ok(!before.includes(pane.id));
+  assert.equal(pane.active, true);
+});
+
+test("create-window returns the new window when the name is already used", async () => {
+  const first = await t.json("create-window", { sessionId: "main", name: "same" });
+  const second = await t.json("create-window", { sessionId: "main", name: "same" });
+  assert.notEqual(first.id, second.id);
+});
+
+test("names with a colon are kept", async () => {
+  const window = await t.json("create-window", { sessionId: "main", name: "web:3000" });
+  assert.equal(window.name, "web:3000");
+  assert.equal(window.active, true);
+
+  const [{ id }] = await t.json("list-panes", { windowId: window.id });
+  t.tmux("select-pane", "-t", id, "-T", "a:b");
+  const [pane] = await t.json("list-panes", { windowId: window.id });
+  assert.equal(pane.title, "a:b");
+  assert.equal(pane.active, true);
+});
