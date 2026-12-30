@@ -59,11 +59,16 @@ export function setShellConfig(config: { type: string }): void {
  */
 export async function executeTmux(args: string[]): Promise<string> {
   try {
-    const { stdout } = await execFile('tmux', args);
+    const { stdout } = await execFile('tmux', args.map(escapeTrailingSemicolon));
     return stdout.trim();
   } catch (error: any) {
     throw new Error(`Failed to execute tmux command: ${error.message}`);
   }
+}
+
+// tmux reads a trailing `;` in an argument as a command separator
+function escapeTrailingSemicolon(arg: string): string {
+  return arg.replace(/;$/, '\\;');
 }
 
 /**
@@ -258,14 +263,7 @@ export async function executeCommand(paneId: string, command: string, rawMode?: 
 
   // Send the command to the tmux pane
   if (noEnter) {
-    // Check if this is a special key (e.g., Up, Down, Left, Right, Escape, Tab, etc.)
-    // Special keys in tmux are typically capitalized or have special names
-    const specialKeys = ['Up', 'Down', 'Left', 'Right', 'Escape', 'Tab', 'Enter', 'Space',
-      'BSpace', 'Delete', 'Home', 'End', 'PageUp', 'PageDown',
-      'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'];
-
-    if (specialKeys.includes(fullCommand)) {
-      // Send special key as-is
+    if (isTmuxKey(fullCommand)) {
       await executeTmux(['send-keys', '-t', paneId, fullCommand]);
     } else {
       // For regular text, send each character individually to ensure proper processing
