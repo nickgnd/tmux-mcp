@@ -67,6 +67,14 @@ for (const shell of ["bash", "zsh", "fish"]) {
       await waitFor(async () => (await t.call("capture-pane", { paneId })).text.includes("one\\two\\\\'\\"));
     });
 
+    test("types a long text with one connection", async () => {
+      const text = `# ${"0123456789".repeat(10)}`;
+      const started = Date.now();
+      await t.call("execute-command", { paneId, command: text, noEnter: true });
+      assert.ok(Date.now() - started < 2000);
+      await waitFor(async () => (await t.call("capture-pane", { paneId })).text.replaceAll("\n", "").includes(text));
+    });
+
     test("does not run its arguments in the remote shell", async () => {
       const marker = `/tmp/injected-${shell}`;
       for (const payload of [`'; touch ${marker} #`, `\\'; touch ${marker} #`, `$(touch ${marker})`, `\n touch ${marker} #`]) {

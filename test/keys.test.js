@@ -36,6 +36,11 @@ test("noEnter types text as it is, without running it", async () => {
   await waitFor(() => t.screen().endsWith("$ echo 'a;b' C-c;"));
 });
 
+test("noEnter types text that starts with a dash", async () => {
+  await t.call("execute-command", { paneId: t.paneId, command: "-t x;-", noEnter: true });
+  await waitFor(() => t.screen().endsWith("$ -t x;-"));
+});
+
 test("rawMode runs a command that ends with a semicolon", async () => {
   await t.call("execute-command", { paneId: t.paneId, command: "echo raw-$((40 + 2));", rawMode: true });
   await waitFor(() => t.screen().includes("raw-42"));
