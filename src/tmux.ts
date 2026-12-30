@@ -1,6 +1,6 @@
 import { execFile as execFileCallback } from "child_process";
 import { promisify } from "util";
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from "crypto";
 
 const execFile = promisify(execFileCallback);
 
@@ -234,7 +234,7 @@ const endMarker = (commandId: string) => `TMUX_MCP_DONE_${commandId.slice(0, 8)}
 // Execute a command in a tmux pane and track its execution
 export async function executeCommand(paneId: string, command: string, rawMode?: boolean, noEnter?: boolean): Promise<string> {
   // Generate unique ID for this command execution
-  const commandId = uuidv4();
+  const commandId = randomUUID();
 
   let fullCommand: string;
   if (rawMode || noEnter) {
