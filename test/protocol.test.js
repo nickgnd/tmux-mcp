@@ -6,11 +6,14 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { serverPath, start } from "./helper.js";
 
-// The other tests use the previous protocol, the default of the client
 const version = "2026-07-28";
 let t;
 before(async () => { t = await start(); });
 after(() => t.stop());
+
+test("the other tests use the previous protocol", () => {
+  assert.equal(t.client.getNegotiatedProtocolVersion(), "2025-11-25");
+});
 
 test("works with a client of the new protocol", async () => {
   const client = new Client({ name: "test", version: "1.0.0" }, { versionNegotiation: { mode: { pin: version } } });
