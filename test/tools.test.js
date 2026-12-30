@@ -38,6 +38,22 @@ test("captures pane content", async () => {
   await waitFor(async () => (await t.call("capture-pane", { paneId: t.paneId })).text.includes("captured-42"));
 });
 
+test("captures the blank first line and the indentation of a pane", async () => {
+  const paneId = t.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "sh", "-c", "printf '\\n  indented\\n'; sleep 60");
+  for (const colors of [false, true]) {
+    const content = await waitFor(async () => {
+      const { text } = await t.call("capture-pane", { paneId, colors });
+      return text.includes("indented") && text;
+    });
+    assert.equal(content, "\n  indented");
+  }
+});
+
+test("says that a pane is empty", async () => {
+  const paneId = t.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "sleep", "60");
+  assert.equal((await t.call("capture-pane", { paneId })).text, "No content captured");
+});
+
 test("reports a tmux failure as an error", async () => {
   assert.equal((await t.call("capture-pane", { paneId: "%999" })).isError, true);
 });
