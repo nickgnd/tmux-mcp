@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { serverPath, start } from "./helper.js";
 
-// The other tests use a client of the previous protocol
+// The other tests use the previous protocol, the default of the client
 const version = "2026-07-28";
 let t;
 before(async () => { t = await start(); });
