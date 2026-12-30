@@ -10,7 +10,7 @@ import * as tmux from "./tmux.js";
 function createServer() {
   const server = new McpServer({
     name: "tmux-mcp",
-    version: "0.4.0"
+    version: "0.5.0"
   });
 
   // List all tmux sessions - Tool
