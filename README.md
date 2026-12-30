@@ -76,7 +76,8 @@ Or in the Claude Desktop JSON config:
 }
 ```
 
-The MCP server needs to know the shell only when executing commands, to properly read its exit status.
+The MCP server needs to know the shell only when executing commands, to properly read its exit status. It accepts `bash`,
+`zsh` and `fish`, and does not start with any other value. For a shell like `sh`, use `bash`.
 
 ### Shell history
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, test } from "node:test";
-import { start, waitFor } from "./helper.js";
+import { serverPath, start, waitFor } from "./helper.js";
 
 let t;
 beforeEach(async () => { t = await start(); });
@@ -105,4 +106,10 @@ test("captures the visible lines and the given lines of history", async () => {
   assert.equal(await count("010") - await count("1"), 9);
   assert.equal(await capture(""), await capture("200"));
   assert.match(await capture("2147483648"), /^1$/m);
+});
+
+test("does not start with an unknown shell", () => {
+  const { status, stderr } = spawnSync(process.execPath, [serverPath, "--shell-type=tcsh"], { input: "", encoding: "utf8" });
+  assert.equal(status, 1);
+  assert.match(stderr, /Unknown shell "tcsh". Use bash, zsh or fish/);
 });
