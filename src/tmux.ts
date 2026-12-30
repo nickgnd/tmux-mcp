@@ -41,17 +41,14 @@ export interface CommandExecution {
 
 export type ShellType = 'bash' | 'zsh' | 'fish';
 
+const shellTypes: ShellType[] = ['bash', 'zsh', 'fish'];
+
 let shellConfig: { type: ShellType } = { type: 'bash' };
 
 export function setShellConfig(config: { type: string }): void {
-  // Validate shell type
-  const validShells: ShellType[] = ['bash', 'zsh', 'fish'];
-
-  if (validShells.includes(config.type as ShellType)) {
-    shellConfig = { type: config.type as ShellType };
-  } else {
-    shellConfig = { type: 'bash' };
-  }
+  const type = shellTypes.find(shell => shell === config.type);
+  if (!type) throw new Error(`Unknown shell "${config.type}". Use bash, zsh or fish`);
+  shellConfig = { type };
 }
 
 let sshArgs: string[] | undefined;
