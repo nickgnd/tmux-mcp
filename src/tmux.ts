@@ -289,7 +289,7 @@ export async function executeCommand(paneId: string, command: string, rawMode?: 
       await executeTmux(['send-keys', '-t', paneId, ...fullCommand]);
     }
   } else {
-    await executeTmux(['send-keys', '-t', paneId, fullCommand, 'Enter']);
+    await executeTmux(['send-keys', '-t', paneId, '--', fullCommand, 'Enter']);
   }
 
   return commandId;

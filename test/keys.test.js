@@ -50,3 +50,10 @@ test("rawMode keeps a backslash before the final semicolon", async () => {
   await t.call("execute-command", { paneId: t.paneId, command: "find /dev/null -exec echo found-{} \\;", rawMode: true });
   await waitFor(() => t.screen().includes("\nfound-/dev/null"));
 });
+
+test("rawMode types text that starts with a dash", async () => {
+  for (const command of ["-5 + 3", "-N3"]) {
+    assert.equal((await t.call("execute-command", { paneId: t.paneId, command, rawMode: true })).isError, false);
+    await waitFor(() => t.screen().includes(`$ ${command}\n`));
+  }
+});
