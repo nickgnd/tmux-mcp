@@ -395,31 +395,13 @@ function createServer() {
     new ResourceTemplate("tmux://pane/{paneId}", {
       list: async () => {
         try {
-          // Get all sessions
-          const sessions = await tmux.listSessions();
-          const paneResources = [];
-
-          // For each session, get all windows
-          for (const session of sessions) {
-            const windows = await tmux.listWindows(session.id);
-
-            // For each window, get all panes
-            for (const window of windows) {
-              const panes = await tmux.listPanes(window.id);
-
-              // For each pane, create a resource with descriptive name
-              for (const pane of panes) {
-                paneResources.push({
-                  name: `Pane: ${session.name} - ${pane.id} - ${pane.title} ${pane.active ? "(active)" : ""}`,
-                  uri: `tmux://pane/${pane.id}`,
-                  description: `Content from pane ${pane.id} - ${pane.title} in session ${session.name}`
-                });
-              }
-            }
-          }
-
+          const panes = await tmux.listAllPanes();
           return {
-            resources: paneResources
+            resources: panes.map(pane => ({
+              name: `Pane: ${pane.session} - ${pane.id} - ${pane.title} ${pane.active ? "(active)" : ""}`,
+              uri: `tmux://pane/${pane.id}`,
+              description: `Content from pane ${pane.id} - ${pane.title} in session ${pane.session}`
+            }))
           };
         } catch (error) {
           console.error(`Error listing panes: ${error}`);
