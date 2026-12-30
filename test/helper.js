@@ -15,10 +15,10 @@ const shells = {
   fish: "fish --no-config"
 };
 
-// Starts the MCP server against its own tmux server, so real sessions are never touched.
+// Starts the MCP server against its own tmux server and shell history, so the real ones are never touched.
 export async function start(shell = "bash") {
   const dir = mkdtempSync(join(tmpdir(), "tmux-mcp-"));
-  const env = { ...process.env, TMUX_TMPDIR: dir };
+  const env = { ...process.env, TMUX_TMPDIR: dir, HISTFILE: "/dev/null" };
   delete env.TMUX;
   delete env.TMUX_PANE;
 
