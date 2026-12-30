@@ -92,7 +92,8 @@ Use `--ssh` to work with the tmux of another machine:
 ```
 
 - `ssh user@host` must log in without asking anything, for example with an SSH key. Connect once by hand first, to accept the host.
-- `--shell-type` is the shell on the remote machine.
+- `ssh user@host true` must print nothing. Text printed by files like `~/.bashrc` would be read as tmux output.
+- `--shell-type` is the shell on the remote machine. The remote user must log in with bash, zsh, fish or sh. csh and tcsh are not safe to use.
 - Each server connects to one machine. Add one server for each machine you need.
 
 You can add SSH options after the host, for example `--ssh="user@host -p 2222 -i ~/.ssh/my_key"`. Options cannot
@@ -107,6 +108,8 @@ Host my-server
   ControlMaster auto
   ControlPath ~/.ssh/control-%C
   ControlPersist 10m
+  ServerAliveInterval 5
+  ServerAliveCountMax 2
 ```
 
 Then use `--ssh=my-server`.

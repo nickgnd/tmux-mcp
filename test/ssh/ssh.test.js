@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { connect, waitFor } from "../helper.js";
 
 const run = (command, ...args) => execFileSync(command, args, { encoding: "utf8", stdio: "pipe" }).trim();
 
-const dir = mkdtempSync(join(tmpdir(), "tmux-mcp-ssh-"));
+// Short path, because the socket of a shared connection cannot have a long one
+const dir = mkdtempSync("/tmp/tmux-mcp-ssh-");
 let container, port;
 
 // -F /dev/null: do not read the SSH configuration of the machine that runs the tests
@@ -79,16 +78,20 @@ for (const shell of ["bash", "zsh", "fish"]) {
   });
 }
 
-async function failure(ssh) {
+async function failure(ssh, tool = "list-sessions", args = {}) {
   const t = await connect(["--ssh", ssh]);
-  const result = await t.call("list-sessions");
+  const result = await t.call(tool, args);
   await t.client.close();
   assert.equal(result.isError, true);
   return result.text;
 }
 
 test("reports a refused key instead of asking for a password", async () => {
-  assert.match(await failure(connection("bash-user").replace(`${dir}/key`, `${dir}/other-key`)), /Permission denied/);
+  const refused = connection("bash-user").replace(`${dir}/key`, `${dir}/other-key`);
+  const text = await failure(refused);
+  assert.match(text, /Permission denied/);
+  assert.doesNotMatch(text, /other-key/);
+  assert.match(await failure(refused, "find-session", { name: "main" }), /Permission denied/);
 });
 
 test("reports an unknown host instead of asking to confirm it", async () => {
@@ -99,4 +102,16 @@ test("reports a host that does not answer, with the timeout of the user", async 
   const started = Date.now();
   assert.match(await failure("user@192.0.2.1 -F /dev/null -o ConnectTimeout=1"), /timed out|unreachable/);
   assert.ok(Date.now() - started < 5000);
+});
+
+test("reports a shared connection that freezes", async () => {
+  const t = await connect(["--ssh", connection("bash-user", `-o ControlMaster=auto -o ControlPath=${dir}/%C -o ControlPersist=60`)]);
+  assert.equal((await t.call("list-sessions")).isError, false);
+  run("docker", "pause", container);
+  try {
+    assert.equal((await t.call("list-sessions")).isError, true);
+  } finally {
+    run("docker", "unpause", container);
+    await t.client.close();
+  }
 });
