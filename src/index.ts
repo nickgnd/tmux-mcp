@@ -446,12 +446,12 @@ function createServer() {
         pollInterval: z.number().min(50).max(5000).optional().describe("Polling interval in milliseconds while waiting. Default: 500. Lower values give faster response but more tmux calls.")
       })
     },
-    async ({ paneId, command, timeout, pollInterval }) => {
+    async ({ paneId, command, timeout, pollInterval }, ctx) => {
       try {
         const timeoutMs = (timeout ?? 30) * 1000;
         const pollMs = pollInterval ?? 500;
 
-        const result = await tmux.executeCommandAndWait(paneId, command, timeoutMs, pollMs);
+        const result = await tmux.executeCommandAndWait(paneId, command, timeoutMs, pollMs, ctx.mcpReq.signal);
 
         let resultText: string;
         if (result.status === 'pending' && result.result) {

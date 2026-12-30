@@ -1,6 +1,7 @@
 import { execFile as execFileCallback } from "child_process";
 import { promisify } from "util";
 import { randomUUID } from "crypto";
+import { setTimeout as sleep } from "timers/promises";
 
 const execFile = promisify(execFileCallback);
 
@@ -353,8 +354,9 @@ export function getCommand(commandId: string): CommandExecution | null {
 export async function executeCommandAndWait(
   paneId: string,
   command: string,
-  timeoutMs: number = 30000,
-  pollIntervalMs: number = 500
+  timeoutMs: number,
+  pollIntervalMs: number,
+  signal: AbortSignal
 ): Promise<CommandExecution> {
   const commandId = await executeCommand(paneId, command, false, false);
 
@@ -375,7 +377,8 @@ export async function executeCommandAndWait(
     }
 
     const remaining = deadline - Date.now();
-    await new Promise(resolve => setTimeout(resolve, Math.min(pollIntervalMs, remaining)));
+    // Throws when the client cancels the call or disconnects
+    await sleep(Math.min(pollIntervalMs, remaining), undefined, { signal });
   }
 }
 
