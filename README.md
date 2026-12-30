@@ -21,7 +21,7 @@ Check out this short video to get excited!
 
 ## Prerequisites
 
-- Node.js
+- Node.js 20 or newer
 - tmux installed and running
 
 ## Usage
