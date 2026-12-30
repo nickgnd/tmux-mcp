@@ -2,3 +2,6 @@ node_modules/
 build/
 .DS_Store
 *.log
+
+# SSH keys used by the local test harness - never commit these
+ssh_key*
