@@ -9,7 +9,8 @@
     "start": "node build/index.js",
     "dev": "tsc -w",
     "check-release": "npm run build && npm publish --dry-run",
-    "release": "npm run build && npm publish"
+    "release": "npm run build && npm publish",
+    "test": "npm run build && node --test test/*.test.js"
   },
   "bin": {
     "tmux-mcp": "build/index.js"
