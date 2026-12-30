@@ -324,7 +324,7 @@ export async function checkCommandStatus(commandId: string): Promise<CommandExec
   if (!end) {
     // C-c can cancel the whole line, end marker included. A running shell script looks the same, so this is not final.
     if (afterStart(commandId, content)?.includes('^C') && await isShellInForeground(command.paneId)) {
-      return { ...command, result: 'The command may have been interrupted with C-c. Use capture-pane to check if it is still running.' };
+      return { ...command, result: 'The command may have been interrupted with C-c. Use get-command-result again, or capture-pane, to check if it is still running.' };
     }
     return command;
   }
@@ -360,7 +360,9 @@ export async function executeCommandAndWait(
   const deadline = Date.now() + timeoutMs;
 
   while (true) {
-    const status = await checkCommandStatus(commandId);
+    const status = await checkCommandStatus(commandId).catch(error => {
+      throw new Error(`${error.message}\n\nThe command was sent and may still be running. Use 'get-command-result' to try again.\nCommand ID: ${commandId}`);
+    });
 
     // A pending command has a result only when it looks interrupted
     if (status && (status.status !== 'pending' || status.result)) {
