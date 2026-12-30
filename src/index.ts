@@ -426,7 +426,7 @@ server.tool(
   {
     paneId: z.string().describe("ID of the tmux pane"),
     command: z.string().describe("Command to execute, with the same rules as in 'execute-command'"),
-    timeout: z.number().min(1).max(600).optional().describe("Maximum time to wait for completion, in seconds. Default: 30. Max: 600 (10 min). If exceeded, the tool returns with status 'pending' and the command keeps running in the pane."),
+    timeout: z.number().min(1).max(600).optional().describe("Maximum time to wait for completion, in seconds. Default: 30. Max: 600 (10 min). Many clients stop waiting after 60 seconds, and then you do not get the Command ID: for longer commands, prefer 'execute-command'. If exceeded, the tool returns with status 'pending' and the command keeps running in the pane."),
     pollInterval: z.number().min(50).max(5000).optional().describe("Polling interval in milliseconds while waiting. Default: 500. Lower values give faster response but more tmux calls.")
   },
   async ({ paneId, command, timeout, pollInterval }) => {

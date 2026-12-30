@@ -21,6 +21,17 @@ for (const shell of ["bash", "zsh", "fish"]) {
       assert.equal((await t.finished(text.match(/Command ID: (\S+)/)[1])).output, "done");
     });
 
+    test("returns the command ID when the result cannot be read", async () => {
+      const { id: paneId } = await t.json("split-pane", { paneId: t.paneId });
+      const result = t.call("execute-command-wait", { paneId, command: "echo started; sleep 60", timeout: 8 });
+      await waitFor(async () => (await t.call("capture-pane", { paneId })).text.includes("\nstarted"));
+      await t.call("kill-pane", { paneId });
+      const { text, isError } = await result;
+      assert.equal(isError, true);
+      assert.match(text, /can't find pane/);
+      assert.match(await t.result(text.match(/Command ID: (\S+)/)[1]), /can't find pane/);
+    });
+
     test("stops waiting after C-c", async () => {
       const loop = shell === "fish" ? "while true; sleep 0.1; end" : "while true; do sleep 0.1; done";
       const result = run(`echo started; ${loop}`, { timeout: 8 });
