@@ -234,9 +234,9 @@ function createServer() {
   server.registerTool(
     "kill-session",
     {
-      description: "Kill a tmux session by ID",
+      description: "Kill a tmux session by ID or exact name",
       inputSchema: z.object({
-        sessionId: z.string().describe("ID of the tmux session to kill")
+        sessionId: z.string().describe("ID (e.g. $1) or exact name of the tmux session to kill")
       })
     },
     async ({ sessionId }) => {
@@ -264,9 +264,9 @@ function createServer() {
   server.registerTool(
     "kill-window",
     {
-      description: "Kill a tmux window by ID",
+      description: "Kill a tmux window by ID or exact name",
       inputSchema: z.object({
-        windowId: z.string().describe("ID of the tmux window to kill")
+        windowId: z.string().describe("ID (e.g. @1) or exact name of the tmux window to kill. If more than one window has the name, use the ID or 'session:window'")
       })
     },
     async ({ windowId }) => {
@@ -296,7 +296,7 @@ function createServer() {
     {
       description: "Kill a tmux pane by ID",
       inputSchema: z.object({
-        paneId: z.string().describe("ID of the tmux pane to kill")
+        paneId: z.string().describe("ID (e.g. %1) of the tmux pane to kill")
       })
     },
     async ({ paneId }) => {

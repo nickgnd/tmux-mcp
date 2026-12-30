@@ -207,24 +207,56 @@ export async function createWindow(sessionId: string, name: string): Promise<Tmu
   return windows.find(window => window.id === windowId) || null;
 }
 
-/**
- * Kill a tmux session by ID
- */
-export async function killSession(sessionId: string): Promise<void> {
-  await executeTmux(['kill-session', '-t', sessionId]);
+// tmux also accepts the start of a name, patterns, symbols and empty targets, some of them even after =.
+// Only its IDs are always exact, so names are compared here.
+async function findId(type: 'session' | 'window', target: string): Promise<string> {
+  // tmux allows empty names
+  if (!target) throw new Error(`The ${type} to kill is empty`);
+
+  const isSession = type === 'session';
+  if ((isSession ? /^\$\d+$/ : /^@\d+$/).test(target)) return target;
+
+  // Names can have colons. The ID at the end keeps the spaces of the name before it.
+  const output = await executeTmux(['list-windows', '-a', '-F', '#{session_id}\t#{session_name}\t#{window_name}\t#{window_id}']);
+
+  // A window can be in more than one session
+  const ids = new Set<string>();
+  for (const line of output.split('\n')) {
+    const fields = line.split('\t');
+    // Old versions of tmux allow tabs in names: those need an ID
+    if (fields.length !== 4) continue;
+    const [sessionId, session, window, windowId] = fields;
+    if (isSession) {
+      if (session === target) ids.add(sessionId);
+    } else if (window && [window, `${sessionId}:${window}`, session && `${session}:${window}`].includes(target)) {
+      ids.add(windowId);
+    }
+  }
+
+  if (ids.size === 0) throw new Error(`No ${type} has the ID or the exact name "${target}"`);
+  if (ids.size > 1) throw new Error(`More than one ${type} is called "${target}". Use an ID: ${[...ids].join(', ')}`);
+  return [...ids][0];
 }
 
 /**
- * Kill a tmux window by ID
+ * Kill a tmux session by ID or exact name
  */
-export async function killWindow(windowId: string): Promise<void> {
-  await executeTmux(['kill-window', '-t', windowId]);
+export async function killSession(session: string): Promise<void> {
+  await executeTmux(['kill-session', '-t', await findId('session', session)]);
+}
+
+/**
+ * Kill a tmux window by ID or exact name
+ */
+export async function killWindow(window: string): Promise<void> {
+  await executeTmux(['kill-window', '-t', await findId('window', window)]);
 }
 
 /**
  * Kill a tmux pane by ID
  */
 export async function killPane(paneId: string): Promise<void> {
+  if (!/^%\d+$/.test(paneId)) throw new Error(`"${paneId}" is not a pane ID, for example %1`);
   await executeTmux(['kill-pane', '-t', paneId]);
 }
 
