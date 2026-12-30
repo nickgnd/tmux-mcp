@@ -176,5 +176,8 @@ The `-i` flag is required: the server speaks JSON-RPC over stdin/stdout.
 - `execute-command-wait` - Execute a command and wait for its result in a single call
 - `get-command-result` - Get the result of an executed command
 
+`capture-pane` returns the visible pane plus the `lines` of history above it. `lines` must be a whole number from 1 to
+2147483648: other values return an error. If it is empty or missing, the default is 200.
+
 The kill tools do not guess the target. tmux also accepts the start of a name, patterns, window numbers and empty targets, so `prod` could kill `production`. If more than one window matches, nothing is killed: use the ID.
 
