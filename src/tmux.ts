@@ -1,8 +1,8 @@
-import { execFile as execFileCallback } from "child_process";
+import { exec as execCallback } from "child_process";
 import { promisify } from "util";
-import { randomUUID } from "crypto";
+import { v4 as uuidv4 } from 'uuid';
 
-const execFile = promisify(execFileCallback);
+const exec = promisify(execCallback);
 
 // Basic interfaces for tmux objects
 export interface TmuxSession {
@@ -52,47 +52,16 @@ export function setShellConfig(config: { type: string }): void {
   }
 }
 
-let sshArgs: string[] | undefined;
-
-export function setSshConnection(connection: string): void {
-  sshArgs = connection.trim().split(/\s+/);
-}
-
 /**
- * Execute a tmux command and return the result.
- * Uses execFile to pass arguments directly without shell interpretation,
- * preventing command injection.
- * Without -u, tmux replaces accents and symbols with _ when no language is set.
+ * Execute a tmux command and return the result
  */
-export async function executeTmux(args: string[]): Promise<string> {
+export async function executeTmux(tmuxCommand: string): Promise<string> {
   try {
-    const tmuxArgs = ['-u', ...args.map(escapeTrailingSemicolon)];
-    const { stdout } = sshArgs
-      ? await execFile('ssh', [...sshArgs, ...sshDefaults, ['tmux', ...tmuxArgs.map(quoteForRemoteShell)].join(' ')])
-      : await execFile('tmux', tmuxArgs);
+    const { stdout } = await exec(`tmux ${tmuxCommand}`);
     return stdout.trim();
   } catch (error: any) {
-    throw new Error(`Failed to execute tmux command: ${error.stderr || error.message}`);
+    throw new Error(`Failed to execute tmux command: ${error.message}`);
   }
-}
-
-// Fail instead of waiting for a password, for a host that does not answer or for a frozen connection.
-// ssh uses the first value it finds, so the options of the user win.
-const sshDefaults = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=2'];
-
-// ssh runs the command in the remote shell. Backslashes are quoted too, because fish reads them inside quotes.
-function quoteForRemoteShell(arg: string): string {
-  return `'${arg.replace(/['\\]/g, char => `'\\${char}'`)}'`;
-}
-
-// tmux reads a trailing `;` in an argument as a command separator
-function escapeTrailingSemicolon(arg: string): string {
-  return arg.replace(/;$/, '\\;');
-}
-
-// tmux expands formats in new names, and `#(command)` runs a shell command
-function escapeFormat(name: string): string {
-  return name.replaceAll('#', '##');
 }
 
 /**
@@ -100,7 +69,7 @@ function escapeFormat(name: string): string {
  */
 export async function isTmuxRunning(): Promise<boolean> {
   try {
-    await executeTmux(['list-sessions', '-F', '#{session_name}']);
+    await executeTmux("list-sessions -F '#{session_name}'");
     return true;
   } catch (error) {
     return false;
@@ -111,16 +80,16 @@ export async function isTmuxRunning(): Promise<boolean> {
  * List all tmux sessions
  */
 export async function listSessions(): Promise<TmuxSession[]> {
-  const format = "#{session_id}:#{?session_attached,1,0}:#{session_windows}:#{session_name}";
-  const output = await executeTmux(['list-sessions', '-F', format]);
+  const format = "#{session_id}:#{session_name}:#{?session_attached,1,0}:#{session_windows}";
+  const output = await executeTmux(`list-sessions -F '${format}'`);
 
   if (!output) return [];
 
   return output.split('\n').map(line => {
-    const [id, attached, windows, ...name] = line.split(':');
+    const [id, name, attached, windows] = line.split(':');
     return {
       id,
-      name: name.join(':'),
+      name,
       attached: attached === '1',
       windows: parseInt(windows, 10)
     };
@@ -131,24 +100,28 @@ export async function listSessions(): Promise<TmuxSession[]> {
  * Find a session by name
  */
 export async function findSessionByName(name: string): Promise<TmuxSession | null> {
-  const sessions = await listSessions();
-  return sessions.find(session => session.name === name) || null;
+  try {
+    const sessions = await listSessions();
+    return sessions.find(session => session.name === name) || null;
+  } catch (error) {
+    return null;
+  }
 }
 
 /**
  * List windows in a session
  */
 export async function listWindows(sessionId: string): Promise<TmuxWindow[]> {
-  const format = "#{window_id}:#{?window_active,1,0}:#{window_name}";
-  const output = await executeTmux(['list-windows', '-t', sessionId, '-F', format]);
+  const format = "#{window_id}:#{window_name}:#{?window_active,1,0}";
+  const output = await executeTmux(`list-windows -t '${sessionId}' -F '${format}'`);
 
   if (!output) return [];
 
   return output.split('\n').map(line => {
-    const [id, active, ...name] = line.split(':');
+    const [id, name, active] = line.split(':');
     return {
       id,
-      name: name.join(':'),
+      name,
       active: active === '1',
       sessionId
     };
@@ -159,17 +132,17 @@ export async function listWindows(sessionId: string): Promise<TmuxWindow[]> {
  * List panes in a window
  */
 export async function listPanes(windowId: string): Promise<TmuxPane[]> {
-  const format = "#{pane_id}:#{?pane_active,1,0}:#{pane_title}";
-  const output = await executeTmux(['list-panes', '-t', windowId, '-F', format]);
+  const format = "#{pane_id}:#{pane_title}:#{?pane_active,1,0}";
+  const output = await executeTmux(`list-panes -t '${windowId}' -F '${format}'`);
 
   if (!output) return [];
 
   return output.split('\n').map(line => {
-    const [id, active, ...title] = line.split(':');
+    const [id, title, active] = line.split(':');
     return {
       id,
       windowId,
-      title: title.join(':'),
+      title: title,
       active: active === '1'
     };
   });
@@ -178,51 +151,47 @@ export async function listPanes(windowId: string): Promise<TmuxPane[]> {
 /**
  * Capture content from a specific pane, by default the latest 200 lines.
  */
-export async function capturePaneContent(paneId: string, lines: number = 200, includeColors: boolean = false, joinWrappedLines: boolean = false): Promise<string> {
-  const args = ['capture-pane', '-p'];
-  if (includeColors) args.push('-e');
-  if (joinWrappedLines) args.push('-J');
-  args.push('-t', paneId, '-S', `-${lines}`, '-E', '-');
-  return executeTmux(args);
+export async function capturePaneContent(paneId: string, lines: number = 200, includeColors: boolean = false): Promise<string> {
+  const colorFlag = includeColors ? '-e' : '';
+  return executeTmux(`capture-pane -p ${colorFlag} -t '${paneId}' -S -${lines} -E -`);
 }
 
 /**
  * Create a new tmux session
  */
 export async function createSession(name: string): Promise<TmuxSession | null> {
-  const sessionId = await executeTmux(['new-session', '-d', '-P', '-F', '#{session_id}', '-s', escapeFormat(name)]);
-  const sessions = await listSessions();
-  return sessions.find(session => session.id === sessionId) || null;
+  await executeTmux(`new-session -d -s "${name}"`);
+  return findSessionByName(name);
 }
 
 /**
  * Create a new window in a session
  */
 export async function createWindow(sessionId: string, name: string): Promise<TmuxWindow | null> {
-  const windowId = await executeTmux(['new-window', '-P', '-F', '#{window_id}', '-t', sessionId, '-n', escapeFormat(name)]);
+  const output = await executeTmux(`new-window -t '${sessionId}' -n '${name}'`);
   const windows = await listWindows(sessionId);
-  return windows.find(window => window.id === windowId) || null;
+  return windows.find(window => window.name === name) || null;
 }
 
 /**
  * Kill a tmux session by ID
  */
 export async function killSession(sessionId: string): Promise<void> {
-  await executeTmux(['kill-session', '-t', sessionId]);
+  await executeTmux(`kill-session -t '${sessionId}'`);
 }
 
 /**
  * Kill a tmux window by ID
  */
 export async function killWindow(windowId: string): Promise<void> {
-  await executeTmux(['kill-window', '-t', windowId]);
+  await executeTmux(`kill-window -t '${windowId}'`);
 }
 
 /**
  * Kill a tmux pane by ID
  */
 export async function killPane(paneId: string): Promise<void> {
-  await executeTmux(['kill-pane', '-t', paneId]);
+  await executeTmux(`kill-pane -t '${paneId}'`);
 }
 
 /**
@@ -233,40 +202,54 @@ export async function splitPane(
   direction: 'horizontal' | 'vertical' = 'vertical',
   size?: number
 ): Promise<TmuxPane | null> {
-  // Build the split-window args
-  const args = ['split-window', '-P', '-F', '#{window_id}:#{pane_id}', direction === 'horizontal' ? '-h' : '-v', '-t', targetPaneId];
+  // Build the split-window command
+  let splitCommand = 'split-window';
+
+  // Add direction flag (-h for horizontal, -v for vertical)
+  if (direction === 'horizontal') {
+    splitCommand += ' -h';
+  } else {
+    splitCommand += ' -v';
+  }
+
+  // Add target pane
+  splitCommand += ` -t '${targetPaneId}'`;
 
   // Add size if specified (as percentage)
   if (size !== undefined && size > 0 && size < 100) {
-    args.push('-l', `${size}%`);
+    splitCommand += ` -p ${size}`;
   }
 
-  const [windowId, paneId] = (await executeTmux(args)).split(':');
-  const panes = await listPanes(windowId);
-  return panes.find(pane => pane.id === paneId) || null;
+  // Execute the split command
+  await executeTmux(splitCommand);
+
+  // Get the window ID from the target pane to list all panes
+  const windowInfo = await executeTmux(`display-message -p -t '${targetPaneId}' '#{window_id}'`);
+
+  // List all panes in the window to find the newly created one
+  const panes = await listPanes(windowInfo);
+
+  // The newest pane is typically the last one in the list
+  return panes.length > 0 ? panes[panes.length - 1] : null;
 }
 
 // Map to track ongoing command executions
 const activeCommands = new Map<string, CommandExecution>();
 
-const startMarker = (commandId: string) => `TMUX_MCP_START_${commandId.slice(0, 8)}`;
-const endMarker = (commandId: string) => `TMUX_MCP_DONE_${commandId.slice(0, 8)}_`;
-
-// Commands sent while another one is running are printed by the terminal inside its output
-const typedCommands = /echo "TMUX_MCP_START_(\w{8})"; .*?; echo "TMUX_MCP_DONE_\w{8}_\$(\?|status)\."\n?/g;
+const startMarkerText = 'TMUX_MCP_START';
+const endMarkerPrefix = "TMUX_MCP_DONE_";
 
 // Execute a command in a tmux pane and track its execution
 export async function executeCommand(paneId: string, command: string, rawMode?: boolean, noEnter?: boolean): Promise<string> {
   // Generate unique ID for this command execution
-  const commandId = randomUUID();
+  const commandId = uuidv4();
 
   let fullCommand: string;
   if (rawMode || noEnter) {
     fullCommand = command;
   } else {
-    const exitCode = shellConfig.type === 'fish' ? '$status' : '$?';
-    const trimmedCommand = command.replace(/\n+$/, '').replace(/(?<!\\);\s*$/, '');
-    fullCommand = `echo "${startMarker(commandId)}"; ${trimmedCommand}; echo "${endMarker(commandId)}${exitCode}."`;
+    const endMarkerText = getEndMarkerText();
+    fullCommand = `echo "${startMarkerText}"; ${command}; echo "${endMarkerText}"`;
   }
 
   // Store command in tracking map
@@ -281,15 +264,24 @@ export async function executeCommand(paneId: string, command: string, rawMode?: 
 
   // Send the command to the tmux pane
   if (noEnter) {
-    if (isTmuxKey(fullCommand)) {
-      await executeTmux(['send-keys', '-t', paneId, fullCommand]);
+    // Check if this is a special key (e.g., Up, Down, Left, Right, Escape, Tab, etc.)
+    // Special keys in tmux are typically capitalized or have special names
+    const specialKeys = ['Up', 'Down', 'Left', 'Right', 'Escape', 'Tab', 'Enter', 'Space',
+      'BSpace', 'Delete', 'Home', 'End', 'PageUp', 'PageDown',
+      'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'];
+
+    if (specialKeys.includes(fullCommand)) {
+      // Send special key as-is
+      await executeTmux(`send-keys -t '${paneId}' ${fullCommand}`);
     } else {
       // For regular text, send each character individually to ensure proper processing
       // This handles both single characters (like 'q', 'f') and strings (like 'beam')
-      await executeTmux(['send-keys', '-t', paneId, ...fullCommand]);
+      for (const char of fullCommand) {
+        await executeTmux(`send-keys -t '${paneId}' -- '${char.replace(/'/g, "'\\''")}'`);
+      }
     }
   } else {
-    await executeTmux(['send-keys', '-t', paneId, fullCommand, 'Enter']);
+    await executeTmux(`send-keys -t '${paneId}' -- '${fullCommand.replace(/'/g, "'\\''")}' Enter`);
   }
 
   return commandId;
@@ -301,32 +293,42 @@ export async function checkCommandStatus(commandId: string): Promise<CommandExec
 
   if (command.status !== 'pending') return command;
 
-  const content = await capturePaneContent(command.paneId, 1000, false, true);
+  const content = await capturePaneContent(command.paneId, 1000);
 
   if (command.rawMode) {
     command.result = 'Status tracking unavailable for rawMode commands. Use capture-pane to monitor interactive apps instead.';
     return command;
   }
 
-  // The typed command line contains the end marker too, but not followed by an exit code
-  const end = content.match(new RegExp(`${endMarker(commandId)}(\\d+)\\.`));
-  if (!end) return command;
+  // Find the last occurrence of the markers
+  const startIndex = content.lastIndexOf(startMarkerText);
+  const endIndex = content.lastIndexOf(endMarkerPrefix);
 
-  // The typed start marker is followed by a quote, the printed one is not
-  const beforeEnd = content.slice(0, end.index);
-  const start = beforeEnd.match(new RegExp(`[\\s\\S]*${startMarker(commandId)}(?!").*\\n`));
-  const output = start
-    ? beforeEnd.slice(start[0].length)
-    : `[Start of the output not captured]\n${beforeEnd}`;
+  if (startIndex === -1 || endIndex === -1 || endIndex <= startIndex) {
+    command.result = "Command output could not be captured properly";
+    return command;
+  }
 
-  const ids = getActiveCommandIds();
-  const laterIds = ids.slice(ids.indexOf(commandId) + 1).map(id => id.slice(0, 8));
+  // Extract exit code from the end marker line
+  const endLine = content.substring(endIndex).split('\n')[0];
+  const endMarkerRegex = new RegExp(`${endMarkerPrefix}(\\d+)`);
+  const exitCodeMatch = endLine.match(endMarkerRegex);
 
-  command.exitCode = parseInt(end[1], 10);
-  command.status = command.exitCode === 0 ? 'completed' : 'error';
-  command.result = output
-    .replace(typedCommands, (text, id) => laterIds.includes(id) ? '' : text)
-    .trimEnd();
+  if (exitCodeMatch) {
+    const exitCode = parseInt(exitCodeMatch[1], 10);
+
+    command.status = exitCode === 0 ? 'completed' : 'error';
+    command.exitCode = exitCode;
+
+    // Extract output between the start and end markers
+    const outputStart = startIndex + startMarkerText.length;
+    const outputContent = content.substring(outputStart, endIndex).trim();
+
+    command.result = outputContent.substring(outputContent.indexOf('\n') + 1).trim();
+
+    // Update in map
+    activeCommands.set(commandId, command);
+  }
 
   return command;
 }
@@ -354,54 +356,9 @@ export function cleanupOldCommands(maxAgeMinutes: number = 60): void {
   }
 }
 
-// Key names that tmux's `send-keys` understands, in addition to single characters.
-// See the KEYS section of tmux(1). Both the short (`DC`, `NPage`) and long
-// (`Delete`, `PageDown`) spellings are accepted by tmux.
-const tmuxNamedKeys = [
-  'Up', 'Down', 'Left', 'Right',
-  'BSpace', 'BTab', 'DC', 'Delete', 'End', 'Enter', 'Escape', 'Home',
-  'IC', 'Insert', 'NPage', 'PageDown', 'PPage', 'PageUp', 'Space', 'Tab',
-  'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'
-];
-
-const tmuxNamedKeySet = new Set(tmuxNamedKeys);
-
-/**
- * Check whether a string is a key specification tmux will interpret as a key
- * press: zero or more `C-` (ctrl), `M-` (meta/alt) or `S-` (shift) modifiers,
- * followed by either a named key or a single character.
- *
- * This matters because tmux does not reject unknown key names -- it types them
- * as literal text. Without this check, `send-keys` with a plausible-looking but
- * wrong name (`Ctrl-C`, `ESC`) silently writes that text into the pane instead
- * of pressing anything.
- */
-export function isTmuxKey(key: string): boolean {
-  const match = /^((?:[CMS]-)*)(.+)$/s.exec(key);
-  if (!match) return false;
-
-  const base = match[2];
-  if (tmuxNamedKeySet.has(base)) return true;
-
-  // A single printable character (counted by code point, so non-BMP characters
-  // such as emoji are still a single key).
-  return Array.from(base).length === 1 && !/[\s\p{Cc}]/u.test(base);
+function getEndMarkerText(): string {
+  return shellConfig.type === 'fish'
+    ? `${endMarkerPrefix}$status`
+    : `${endMarkerPrefix}$?`;
 }
 
-/**
- * Send one or more key presses to a pane, without appending Enter.
- */
-export async function sendKeys(paneId: string, keys: string[]): Promise<void> {
-  const invalid = keys.filter(key => !isTmuxKey(key));
-  if (invalid.length > 0) {
-    throw new Error(
-      `Not valid tmux key names: ${invalid.map(key => JSON.stringify(key)).join(', ')}. ` +
-      `Use a single character, one of ${tmuxNamedKeys.join(', ')}, ` +
-      `or those prefixed with C- (ctrl), M- (alt) or S- (shift), e.g. "C-c".`
-    );
-  }
-
-  for (const key of keys) {
-    await executeTmux(['send-keys', '-t', paneId, key]);
-  }
-}
