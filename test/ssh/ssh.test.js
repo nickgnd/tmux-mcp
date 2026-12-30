@@ -67,6 +67,11 @@ for (const shell of ["bash", "zsh", "fish"]) {
       assert.equal(output, `it's x\\y\n/home/${shell}-user`);
     });
 
+    test("lists its panes as resources", async () => {
+      const { resources } = await t.client.listResources();
+      assert.ok(resources.some(({ name, uri }) => name.startsWith(`Pane: main - ${paneId} - `) && uri === `tmux://pane/${paneId}`));
+    });
+
     test("kills by ID or exact name only", async () => {
       const byName = await t.json("create-session", { name: "production" });
       assert.equal((await t.call("kill-session", { sessionId: "prod" })).isError, true);

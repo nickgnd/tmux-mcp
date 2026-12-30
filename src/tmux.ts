@@ -167,6 +167,19 @@ export async function listPanes(windowId: string): Promise<TmuxPane[]> {
 }
 
 /**
+ * List the panes of every session. The panes of a linked window are listed once for each session.
+ */
+export async function listAllPanes(): Promise<{ id: string; session: string; title: string; active: boolean }[]> {
+  const format = "#{pane_id}\t#{session_name}\t#{?pane_active,1,0}\t#{pane_title}";
+  const output = await executeTmux(['list-panes', '-a', '-F', format]);
+
+  return output.split('\n').map(line => {
+    const [id, session, active, ...title] = line.split('\t');
+    return { id, session, title: title.join('\t'), active: active === '1' };
+  });
+}
+
+/**
  * Capture content from a specific pane, by default the latest 200 lines.
  */
 export async function capturePaneContent(paneId: string, lines: number = 200, includeColors: boolean = false, joinWrappedLines: boolean = false, signal?: AbortSignal): Promise<string> {

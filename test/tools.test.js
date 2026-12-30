@@ -58,7 +58,33 @@ test("reports a tmux failure as an error", async () => {
   assert.equal((await t.call("capture-pane", { paneId: "%999" })).isError, true);
 });
 
-test("lists panes as resources", async () => {
+test("lists the panes of every session as resources", async () => {
+  // Older versions of tmux replace the colon in the name of a session
+  const [paneId, session] = t.tmux("new-session", "-d", "-P", "-F", "#{pane_id} #{session_name}", "-s", "team:dev", "cat").split(" ");
+  const activeId = t.tmux("split-window", "-P", "-F", "#{pane_id}", "-t", paneId, "cat");
+  for (const [id, title] of [[t.paneId, "shell"], [paneId, "web:3000: a"], [activeId, "logs"]]) {
+    t.tmux("select-pane", "-t", id, "-T", title);
+  }
+  t.tmux("select-pane", "-t", activeId);
+  t.tmux("link-window", "-d", "-s", t.paneId, "-t", `${t.tmux("display-message", "-p", "-t", paneId, "#{session_id}")}:`);
+
+  const pane = (name, id, title, active) => ({
+    name: `Pane: ${name} - ${id} - ${title} ${active}`,
+    uri: `tmux://pane/${id}`,
+    description: `Content from pane ${id} - ${title} in session ${name}`
+  });
   const { resources } = await t.client.listResources();
-  assert.ok(resources.some(r => r.uri === `tmux://pane/${t.paneId}`));
+  assert.deepEqual(resources.filter(({ uri }) => uri.startsWith("tmux://pane/")), [
+    pane("main", t.paneId, "shell", "(active)"),
+    pane(session, paneId, "web:3000: a", ""),
+    pane(session, activeId, "logs", "(active)"),
+    // The linked window is in both sessions
+    pane(session, t.paneId, "shell", "(active)")
+  ]);
+});
+
+test("lists no panes when tmux has no sessions", async () => {
+  t.tmux("set-option", "-g", "exit-empty", "off");
+  t.tmux("kill-session", "-t", "main");
+  assert.deepEqual((await t.client.listResources()).resources.map(({ uri }) => uri), ["tmux://sessions"]);
 });
