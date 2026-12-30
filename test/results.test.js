@@ -52,7 +52,15 @@ for (const shell of ["bash", "zsh", "fish"]) {
       assert.match(output, /^hi\n[\s\S]*nosuchcmd_x/);
     });
 
-    test("keeps earlier commands printed by history, and the results not read yet", async () => {
+    test("removes a command typed after the screen was cleared", async () => {
+      const first = await t.execute("printf '\\033[H\\033[2J\\033[3J'; sleep 0.6; echo A");
+      const second = await t.execute("echo B");
+      assert.doesNotMatch((await t.finished(first)).output, /TMUX_MCP/);
+      assert.equal((await t.finished(second)).output, "B");
+    });
+
+    // fish does not save the commands in its history
+    test("keeps earlier commands printed by history, and the results not read yet", { skip: shell === "fish" }, async () => {
       const first = await t.execute("echo AAA");
       const { output } = await t.finished(await t.execute("history"));
       assert.match(output, /echo AAA/);
