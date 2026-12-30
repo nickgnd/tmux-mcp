@@ -8,4 +8,5 @@ test
 !README.md
 .DS_Store
 *.log
+mise.local.toml
 ssh_key*
