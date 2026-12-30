@@ -124,6 +124,29 @@ test("reports a host that does not answer, with the timeout of the user", async 
   assert.ok(Date.now() - started < 5000);
 });
 
+test("returns the command ID when the connection freezes during a wait", async () => {
+  const t = await connect(["--ssh", connection("bash-user")]);
+  try {
+    const session = await t.json("create-session", { name: "freeze" });
+    const [{ id: paneId }] = await t.json("list-panes", { windowId: session.id });
+    const result = t.call("execute-command-wait", { paneId, command: "echo started; sleep 1; echo done", timeout: 3 });
+    await waitFor(async () => (await t.call("capture-pane", { paneId })).text.includes("\nstarted"));
+    run("docker", "pause", container);
+    const frozen = Date.now();
+    let text;
+    try {
+      ({ text } = await result);
+      assert.ok(Date.now() - frozen < 3900);
+    } finally {
+      run("docker", "unpause", container);
+    }
+    assert.match(text, /^Status: pending \(timeout/);
+    assert.equal((await t.finished(text.match(/Command ID: (\S+)/)[1])).output, "started\ndone");
+  } finally {
+    await t.client.close();
+  }
+});
+
 test("reports a shared connection that freezes", async () => {
   const t = await connect(["--ssh", connection("bash-user", `-o ControlMaster=auto -o ControlPath=${dir}/%C -o ControlPersist=60`)]);
   assert.equal((await t.call("list-sessions")).isError, false);
