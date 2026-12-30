@@ -67,6 +67,17 @@ for (const shell of ["bash", "zsh", "fish"]) {
       assert.equal(output, `it's x\\y\n/home/${shell}-user`);
     });
 
+    test("kills by ID or exact name only", async () => {
+      const byName = await t.json("create-session", { name: "production" });
+      assert.equal((await t.call("kill-session", { sessionId: "prod" })).isError, true);
+      assert.deepEqual(await t.json("find-session", { name: "production" }), byName);
+      assert.equal((await t.call("kill-session", { sessionId: "production" })).isError, false);
+
+      const byId = await t.json("create-session", { name: "production" });
+      assert.equal((await t.call("kill-session", { sessionId: byId.id })).isError, false);
+      assert.match((await t.call("find-session", { name: "production" })).text, /Session not found/);
+    });
+
     test("says that a command was interrupted with C-c", async () => {
       const id = await t.execute(paneId, "echo started; sleep 60");
       await waitFor(async () => (await t.call("capture-pane", { paneId })).text.includes("\nstarted"));
