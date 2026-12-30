@@ -19,6 +19,15 @@ Check out this short video to get excited!
 
 [![youtube video](http://i.ytimg.com/vi/3W0pqRF1RS0/hqdefault.jpg)](https://www.youtube.com/watch?v=3W0pqRF1RS0)
 
+## Security
+
+**Access to this server is access to your terminal.** The assistant can read every pane, including secrets shown there,
+and run any command as you. This is not limited to `execute-command`: `send-keys` can press `Enter` too. With `--ssh`,
+the same is true for the remote machine.
+
+Keeping commands out of the [shell history](#shell-history) does not hide them. They stay visible in the pane and its
+scrollback, and the MCP client sees everything the assistant sends and reads.
+
 ## Prerequisites
 
 - Node.js 20 or newer
@@ -158,6 +167,9 @@ The `-i` flag is required: the server speaks JSON-RPC over stdin/stdout.
 - `tmux://sessions` - List all tmux sessions
 - `tmux://pane/{paneId}` - View content of a specific tmux pane
 - `tmux://command/{commandId}/result` - Results from executed commands
+
+Results expire 30 minutes after completion is detected. Pending records expire 24 hours after submission or the last
+status check. Expiry never stops a command. Input sent with `rawMode` or `noEnter` has no result: use `capture-pane`.
 
 ## Available Tools
 
