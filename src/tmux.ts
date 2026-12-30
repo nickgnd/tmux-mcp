@@ -253,7 +253,7 @@ const startMarker = (commandId: string) => `TMUX_MCP_START_${commandId.slice(0, 
 const endMarker = (commandId: string) => `TMUX_MCP_DONE_${commandId.slice(0, 8)}_`;
 
 // Commands sent while another one is running are printed by the terminal inside its output
-const typedCommands = /echo "TMUX_MCP_START_(\w{8})"; [\s\S]*?; echo "TMUX_MCP_DONE_\w{8}_\$(\?|status)\."\n?/g;
+const typedCommands = / ?echo "TMUX_MCP_START_(\w{8})"; [\s\S]*?; echo "TMUX_MCP_DONE_\w{8}_\$(\?|status)\."\n?/g;
 
 // Execute a command in a tmux pane and track its execution
 export async function executeCommand(paneId: string, command: string, rawMode?: boolean, noEnter?: boolean): Promise<string> {
@@ -265,8 +265,9 @@ export async function executeCommand(paneId: string, command: string, rawMode?: 
     fullCommand = command;
   } else {
     const exitCode = shellConfig.type === 'fish' ? '$status' : '$?';
-    // eval keeps the end of the command, for example a comment, away from the end marker
-    fullCommand = `echo "${startMarker(commandId)}"; eval ${quoteForShell(command)}; echo "${endMarker(commandId)}${exitCode}."`;
+    // The first space keeps the command out of the shell history.
+    // eval keeps the end of the command, for example a comment, away from the end marker.
+    fullCommand = ` echo "${startMarker(commandId)}"; eval ${quoteForShell(command)}; echo "${endMarker(commandId)}${exitCode}."`;
   }
 
   // Store command in tracking map

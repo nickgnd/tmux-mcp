@@ -78,6 +78,14 @@ Or in the Claude Desktop JSON config:
 
 The MCP server needs to know the shell only when executing commands, to properly read its exit status.
 
+### Shell history
+
+Commands start with a space, so the shell can keep them out of its history. fish does it by default, and so does bash on
+Ubuntu and Debian. For the others, add this to your shell configuration:
+
+- bash: `HISTCONTROL=ignorespace` in `~/.bashrc`
+- zsh: `setopt HIST_IGNORE_SPACE` in `~/.zshrc`
+
 ### Remote machines over SSH
 
 Use `--ssh` to work with the tmux of another machine:
