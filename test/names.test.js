@@ -31,3 +31,9 @@ test("names with a colon are kept", async () => {
   assert.equal(pane.title, "a:b");
   assert.equal(pane.active, true);
 });
+
+// Older tmux versions replace the dot and the colon with an underscore
+test("create-session returns the session when tmux changes its name", async () => {
+  const session = await t.json("create-session", { name: "v1.2:a" });
+  assert.match(session.name, /^v1[._]2[:_]a$/);
+});
