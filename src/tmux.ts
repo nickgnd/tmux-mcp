@@ -72,13 +72,13 @@ export async function executeTmux(args: string[]): Promise<string> {
       : await execFile('tmux', tmuxArgs);
     return stdout.trim();
   } catch (error: any) {
-    throw new Error(`Failed to execute tmux command: ${error.message}`);
+    throw new Error(`Failed to execute tmux command: ${error.stderr || error.message}`);
   }
 }
 
-// Fail instead of waiting for a password or for a host that does not answer.
+// Fail instead of waiting for a password, for a host that does not answer or for a frozen connection.
 // ssh uses the first value it finds, so the options of the user win.
-const sshDefaults = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10'];
+const sshDefaults = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=2'];
 
 // ssh runs the command in the remote shell. Backslashes are quoted too, because fish reads them inside quotes.
 function quoteForRemoteShell(arg: string): string {
@@ -131,12 +131,8 @@ export async function listSessions(): Promise<TmuxSession[]> {
  * Find a session by name
  */
 export async function findSessionByName(name: string): Promise<TmuxSession | null> {
-  try {
-    const sessions = await listSessions();
-    return sessions.find(session => session.name === name) || null;
-  } catch (error) {
-    return null;
-  }
+  const sessions = await listSessions();
+  return sessions.find(session => session.name === name) || null;
 }
 
 /**
