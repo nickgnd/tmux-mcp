@@ -158,9 +158,10 @@ export async function listPanes(windowId: string): Promise<TmuxPane[]> {
 /**
  * Capture content from a specific pane, by default the latest 200 lines.
  */
-export async function capturePaneContent(paneId: string, lines: number = 200, includeColors: boolean = false): Promise<string> {
+export async function capturePaneContent(paneId: string, lines: number = 200, includeColors: boolean = false, joinWrappedLines: boolean = false): Promise<string> {
   const args = ['capture-pane', '-p'];
   if (includeColors) args.push('-e');
+  if (joinWrappedLines) args.push('-J');
   args.push('-t', paneId, '-S', `-${lines}`, '-E', '-');
   return executeTmux(args);
 }
@@ -235,8 +236,8 @@ export async function splitPane(
 // Map to track ongoing command executions
 const activeCommands = new Map<string, CommandExecution>();
 
-const startMarkerText = 'TMUX_MCP_START';
-const endMarkerPrefix = "TMUX_MCP_DONE_";
+const startMarker = (commandId: string) => `TMUX_MCP_START_${commandId.slice(0, 8)}`;
+const endMarker = (commandId: string) => `TMUX_MCP_DONE_${commandId.slice(0, 8)}_`;
 
 // Execute a command in a tmux pane and track its execution
 export async function executeCommand(paneId: string, command: string, rawMode?: boolean, noEnter?: boolean): Promise<string> {
@@ -247,8 +248,8 @@ export async function executeCommand(paneId: string, command: string, rawMode?: 
   if (rawMode || noEnter) {
     fullCommand = command;
   } else {
-    const endMarkerText = getEndMarkerText();
-    fullCommand = `echo "${startMarkerText}"; ${command}; echo "${endMarkerText}"`;
+    const exitCode = shellConfig.type === 'fish' ? '$status' : '$?';
+    fullCommand = `echo "${startMarker(commandId)}"; ${command}; echo "${endMarker(commandId)}${exitCode}"`;
   }
 
   // Store command in tracking map
@@ -285,42 +286,26 @@ export async function checkCommandStatus(commandId: string): Promise<CommandExec
 
   if (command.status !== 'pending') return command;
 
-  const content = await capturePaneContent(command.paneId, 1000);
+  const content = await capturePaneContent(command.paneId, 1000, false, true);
 
   if (command.rawMode) {
     command.result = 'Status tracking unavailable for rawMode commands. Use capture-pane to monitor interactive apps instead.';
     return command;
   }
 
-  // Find the last occurrence of the markers
-  const startIndex = content.lastIndexOf(startMarkerText);
-  const endIndex = content.lastIndexOf(endMarkerPrefix);
+  // The typed command line contains the markers too, but not followed by a newline or an exit code
+  const end = content.match(new RegExp(`${endMarker(commandId)}(\\d+)`));
+  if (!end) return command;
 
-  if (startIndex === -1 || endIndex === -1 || endIndex <= startIndex) {
-    command.result = "Command output could not be captured properly";
-    return command;
-  }
+  const start = `${startMarker(commandId)}\n`;
+  const startIndex = content.lastIndexOf(start);
+  const output = startIndex === -1
+    ? `[Start of the output not captured]\n${content.slice(0, end.index)}`
+    : content.slice(startIndex + start.length, end.index);
 
-  // Extract exit code from the end marker line
-  const endLine = content.substring(endIndex).split('\n')[0];
-  const endMarkerRegex = new RegExp(`${endMarkerPrefix}(\\d+)`);
-  const exitCodeMatch = endLine.match(endMarkerRegex);
-
-  if (exitCodeMatch) {
-    const exitCode = parseInt(exitCodeMatch[1], 10);
-
-    command.status = exitCode === 0 ? 'completed' : 'error';
-    command.exitCode = exitCode;
-
-    // Extract output between the start and end markers
-    const outputStart = startIndex + startMarkerText.length;
-    const outputContent = content.substring(outputStart, endIndex).trim();
-
-    command.result = outputContent.substring(outputContent.indexOf('\n') + 1).trim();
-
-    // Update in map
-    activeCommands.set(commandId, command);
-  }
+  command.exitCode = parseInt(end[1], 10);
+  command.status = command.exitCode === 0 ? 'completed' : 'error';
+  command.result = output.trimEnd();
 
   return command;
 }
@@ -347,13 +332,6 @@ export function cleanupOldCommands(maxAgeMinutes: number = 60): void {
     }
   }
 }
-
-function getEndMarkerText(): string {
-  return shellConfig.type === 'fish'
-    ? `${endMarkerPrefix}$status`
-    : `${endMarkerPrefix}$?`;
-}
-
 
 // Key names that tmux's `send-keys` understands, in addition to single characters.
 // See the KEYS section of tmux(1). Both the short (`DC`, `NPage`) and long
