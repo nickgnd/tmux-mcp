@@ -27,7 +27,7 @@ export interface TmuxPane {
   title: string;
 }
 
-interface CommandExecution {
+export interface CommandExecution {
   id: string;
   submission: number;
   expiry?: NodeJS.Timeout;
