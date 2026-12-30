@@ -6,6 +6,19 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import * as tmux from "./tmux.js";
 
+const reply = (text: string) => ({ content: [{ type: "text" as const, text }] });
+const failure = (text: string) => ({ ...reply(text), isError: true });
+
+function formatResult(command: tmux.CommandExecution): string {
+  if (command.status !== 'pending') {
+    return `Status: ${command.status}\nExit code: ${command.exitCode}\nCommand: ${command.command}\n\n--- Output ---\n${command.result}`;
+  }
+  if (command.result) {
+    return `Status: ${command.status}\nCommand: ${command.command}\n\n--- Message ---\n${command.result}`;
+  }
+  return `Command still executing...\nStarted: ${command.startTime.toISOString()}\nCommand: ${command.command}`;
+}
+
 // The SDK can create more than one server for the same connection
 function createServer() {
   const server = new McpServer({
@@ -22,20 +35,9 @@ function createServer() {
     async () => {
       try {
         const sessions = await tmux.listSessions();
-        return {
-          content: [{
-            type: "text",
-            text: JSON.stringify(sessions, null, 2)
-          }]
-        };
+        return reply(JSON.stringify(sessions, null, 2));
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error listing tmux sessions: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error listing tmux sessions: ${error}`);
       }
     }
   );
@@ -52,20 +54,9 @@ function createServer() {
     async ({ name }) => {
       try {
         const session = await tmux.findSessionByName(name);
-        return {
-          content: [{
-            type: "text",
-            text: session ? JSON.stringify(session, null, 2) : `Session not found: ${name}`
-          }]
-        };
+        return reply(session ? JSON.stringify(session, null, 2) : `Session not found: ${name}`);
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error finding tmux session: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error finding tmux session: ${error}`);
       }
     }
   );
@@ -82,20 +73,9 @@ function createServer() {
     async ({ sessionId }) => {
       try {
         const windows = await tmux.listWindows(sessionId);
-        return {
-          content: [{
-            type: "text",
-            text: JSON.stringify(windows, null, 2)
-          }]
-        };
+        return reply(JSON.stringify(windows, null, 2));
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error listing windows: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error listing windows: ${error}`);
       }
     }
   );
@@ -112,20 +92,9 @@ function createServer() {
     async ({ windowId }) => {
       try {
         const panes = await tmux.listPanes(windowId);
-        return {
-          content: [{
-            type: "text",
-            text: JSON.stringify(panes, null, 2)
-          }]
-        };
+        return reply(JSON.stringify(panes, null, 2));
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error listing panes: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error listing panes: ${error}`);
       }
     }
   );
@@ -147,20 +116,9 @@ function createServer() {
         const linesCount = lines ? parseInt(lines, 10) : undefined;
         const includeColors = colors || false;
         const content = await tmux.capturePaneContent(paneId, linesCount, includeColors);
-        return {
-          content: [{
-            type: "text",
-            text: content || "No content captured"
-          }]
-        };
+        return reply(content || "No content captured");
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error capturing pane content: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error capturing pane content: ${error}`);
       }
     }
   );
@@ -177,22 +135,11 @@ function createServer() {
     async ({ name }) => {
       try {
         const session = await tmux.createSession(name);
-        return {
-          content: [{
-            type: "text",
-            text: session
-              ? `Session created: ${JSON.stringify(session, null, 2)}`
-              : `Failed to create session: ${name}`
-          }]
-        };
+        return reply(session
+          ? `Session created: ${JSON.stringify(session, null, 2)}`
+          : `Failed to create session: ${name}`);
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error creating session: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error creating session: ${error}`);
       }
     }
   );
@@ -210,22 +157,11 @@ function createServer() {
     async ({ sessionId, name }) => {
       try {
         const window = await tmux.createWindow(sessionId, name);
-        return {
-          content: [{
-            type: "text",
-            text: window
-              ? `Window created: ${JSON.stringify(window, null, 2)}`
-              : `Failed to create window: ${name}`
-          }]
-        };
+        return reply(window
+          ? `Window created: ${JSON.stringify(window, null, 2)}`
+          : `Failed to create window: ${name}`);
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error creating window: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error creating window: ${error}`);
       }
     }
   );
@@ -242,20 +178,9 @@ function createServer() {
     async ({ sessionId }) => {
       try {
         await tmux.killSession(sessionId);
-        return {
-          content: [{
-            type: "text",
-            text: `Session ${sessionId} has been killed`
-          }]
-        };
+        return reply(`Session ${sessionId} has been killed`);
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error killing session: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error killing session: ${error}`);
       }
     }
   );
@@ -272,20 +197,9 @@ function createServer() {
     async ({ windowId }) => {
       try {
         await tmux.killWindow(windowId);
-        return {
-          content: [{
-            type: "text",
-            text: `Window ${windowId} has been killed`
-          }]
-        };
+        return reply(`Window ${windowId} has been killed`);
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error killing window: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error killing window: ${error}`);
       }
     }
   );
@@ -302,20 +216,9 @@ function createServer() {
     async ({ paneId }) => {
       try {
         await tmux.killPane(paneId);
-        return {
-          content: [{
-            type: "text",
-            text: `Pane ${paneId} has been killed`
-          }]
-        };
+        return reply(`Pane ${paneId} has been killed`);
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error killing pane: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error killing pane: ${error}`);
       }
     }
   );
@@ -334,22 +237,11 @@ function createServer() {
     async ({ paneId, direction, size }) => {
       try {
         const newPane = await tmux.splitPane(paneId, direction || 'vertical', size);
-        return {
-          content: [{
-            type: "text",
-            text: newPane
-              ? `Pane split successfully. New pane: ${JSON.stringify(newPane, null, 2)}`
-              : `Failed to split pane ${paneId}`
-          }]
-        };
+        return reply(newPane
+          ? `Pane split successfully. New pane: ${JSON.stringify(newPane, null, 2)}`
+          : `Failed to split pane ${paneId}`);
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error splitting pane: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error splitting pane: ${error}`);
       }
     }
   );
@@ -367,20 +259,9 @@ function createServer() {
     async ({ paneId, keys }) => {
       try {
         await tmux.sendKeys(paneId, keys);
-        return {
-          content: [{
-            type: "text",
-            text: `Sent ${keys.length === 1 ? "key" : "keys"} to pane ${paneId}: ${keys.join(" ")}\n\nUse 'capture-pane' to see the result.`
-          }]
-        };
+        return reply(`Sent ${keys.length === 1 ? "key" : "keys"} to pane ${paneId}: ${keys.join(" ")}\n\nUse 'capture-pane' to see the result.`);
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error sending keys: ${error instanceof Error ? error.message : error}`
-          }],
-          isError: true
-        };
+        return failure(`Error sending keys: ${error instanceof Error ? error.message : error}`);
       }
     }
   );
@@ -402,12 +283,7 @@ function createServer() {
         if (rawMode || noEnter) {
           await tmux.sendInput(paneId, command, noEnter);
           const modeText = noEnter ? "Keys sent without Enter" : "Interactive command started (rawMode)";
-          return {
-            content: [{
-              type: "text",
-              text: `${modeText}.\n\nStatus tracking is disabled.\nUse 'capture-pane' with paneId '${paneId}' to verify the command outcome.`
-            }]
-          };
+          return reply(`${modeText}.\n\nStatus tracking is disabled.\nUse 'capture-pane' with paneId '${paneId}' to verify the command outcome.`);
         }
 
         const commandId = await tmux.executeCommand(paneId, command);
@@ -415,20 +291,9 @@ function createServer() {
         // Create the resource URI for this command's results
         const resourceUri = `tmux://command/${commandId}/result`;
 
-        return {
-          content: [{
-            type: "text",
-            text: `Command execution started.\n\nTo get results, use 'get-command-result' with Command ID ${commandId}, or read resource: ${resourceUri}\n\nStatus will change from 'pending' to 'completed' or 'error' when finished.`
-          }]
-        };
+        return reply(`Command execution started.\n\nTo get results, use 'get-command-result' with Command ID ${commandId}, or read resource: ${resourceUri}\n\nStatus will change from 'pending' to 'completed' or 'error' when finished.`);
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error executing command: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error executing command: ${error}`);
       }
     }
   );
@@ -459,23 +324,12 @@ function createServer() {
           const resourceUri = `tmux://command/${result.id}/result`;
           resultText = `Status: pending (timeout of ${timeout ?? 30}s reached)\nCommand: ${result.command}\nCommand ID: ${result.id}\n\nThe command may still be running in the pane. Poll 'get-command-result' with this Command ID, or read resource ${resourceUri}, to retrieve the final output.`;
         } else {
-          resultText = `Status: ${result.status}\nExit code: ${result.exitCode}\nCommand: ${result.command}\n\n--- Output ---\n${result.result ?? ''}`;
+          resultText = formatResult(result);
         }
 
-        return {
-          content: [{
-            type: "text",
-            text: resultText
-          }]
-        };
+        return reply(resultText);
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error executing command: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error executing command: ${error}`);
       }
     }
   );
@@ -495,41 +349,12 @@ function createServer() {
         const command = await tmux.checkCommandStatus(commandId);
 
         if (!command) {
-          return {
-            content: [{
-              type: "text",
-              text: `Command not found: ${commandId}`
-            }],
-            isError: true
-          };
+          return failure(`Command not found: ${commandId}`);
         }
 
-        // Format the response based on command status
-        let resultText;
-        if (command.status === 'pending') {
-          if (command.result) {
-            resultText = `Status: ${command.status}\nCommand: ${command.command}\n\n--- Message ---\n${command.result}`;
-          } else {
-            resultText = `Command still executing...\nStarted: ${command.startTime.toISOString()}\nCommand: ${command.command}`;
-          }
-        } else {
-          resultText = `Status: ${command.status}\nExit code: ${command.exitCode}\nCommand: ${command.command}\n\n--- Output ---\n${command.result}`;
-        }
-
-        return {
-          content: [{
-            type: "text",
-            text: resultText
-          }]
-        };
+        return reply(formatResult(command));
       } catch (error) {
-        return {
-          content: [{
-            type: "text",
-            text: `Error retrieving command result: ${error}`
-          }],
-          isError: true
-        };
+        return failure(`Error retrieving command result: ${error}`);
       }
     }
   );
@@ -665,22 +490,10 @@ function createServer() {
           };
         }
 
-        // Format the response based on command status
-        let resultText;
-        if (command.status === 'pending') {
-          if (command.result) {
-            resultText = `Status: ${command.status}\nCommand: ${command.command}\n\n--- Message ---\n${command.result}`;
-          } else {
-            resultText = `Command still executing...\nStarted: ${command.startTime.toISOString()}\nCommand: ${command.command}`;
-          }
-        } else {
-          resultText = `Status: ${command.status}\nExit code: ${command.exitCode}\nCommand: ${command.command}\n\n--- Output ---\n${command.result}`;
-        }
-
         return {
           contents: [{
             uri: uri.href,
-            text: resultText
+            text: formatResult(command)
           }]
         };
       } catch (error) {
