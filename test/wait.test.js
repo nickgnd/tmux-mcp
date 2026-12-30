@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { start, waitFor } from "./helper.js";
+import { connect, start, waitFor } from "./helper.js";
 
 for (const shell of ["bash", "zsh", "fish"]) {
   describe(shell, () => {
@@ -41,3 +41,18 @@ for (const shell of ["bash", "zsh", "fish"]) {
     });
   });
 }
+
+test("stops waiting when the client disconnects", async () => {
+  const t = await start();
+  try {
+    const { client, call } = await connect([], t.env);
+    call("execute-command-wait", { paneId: t.paneId, command: "echo started; sleep 60", timeout: 30 }).catch(() => {});
+    await waitFor(() => t.screen().includes("\nstarted"));
+    const closing = Date.now();
+    await client.close();
+    // The client kills a server that is still running after 2 seconds
+    assert.ok(Date.now() - closing < 1900);
+  } finally {
+    await t.stop();
+  }
+});
