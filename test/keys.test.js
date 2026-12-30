@@ -50,3 +50,9 @@ test("rawMode keeps a backslash before the final semicolon", async () => {
   await t.call("execute-command", { paneId: t.paneId, command: "find /dev/null -exec echo found-{} \\;", rawMode: true });
   await waitFor(() => t.screen().includes("\nfound-/dev/null"));
 });
+
+test("rawMode sends text that starts with a dash without treating it as a tmux option", async () => {
+  const { isError } = await t.call("execute-command", { paneId: t.paneId, command: "-N3", rawMode: true });
+  assert.equal(isError, false);
+  await waitFor(() => t.screen().includes("-N3"));
+});

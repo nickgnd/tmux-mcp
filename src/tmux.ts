@@ -286,10 +286,10 @@ export async function executeCommand(paneId: string, command: string, rawMode?: 
     } else {
       // For regular text, send each character individually to ensure proper processing
       // This handles both single characters (like 'q', 'f') and strings (like 'beam')
-      await executeTmux(['send-keys', '-t', paneId, ...fullCommand]);
+      await executeTmux(['send-keys', '-t', paneId, '--', ...fullCommand]);
     }
   } else {
-    await executeTmux(['send-keys', '-t', paneId, fullCommand, 'Enter']);
+    await executeTmux(['send-keys', '-t', paneId, '--', fullCommand, 'Enter']);
   }
 
   return commandId;
