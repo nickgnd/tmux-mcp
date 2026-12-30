@@ -99,18 +99,6 @@ function escapeFormat(name: string): string {
 }
 
 /**
- * Check if tmux server is running
- */
-export async function isTmuxRunning(): Promise<boolean> {
-  try {
-    await executeTmux(['list-sessions', '-F', '#{session_name}']);
-    return true;
-  } catch (error) {
-    return false;
-  }
-}
-
-/**
  * List all tmux sessions
  */
 export async function listSessions(): Promise<TmuxSession[]> {
