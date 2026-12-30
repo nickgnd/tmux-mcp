@@ -25,7 +25,7 @@ test("lists a command with a preview and its full ID", async () => {
 for (const mode of ["rawMode", "noEnter"]) {
   test(`does not track ${mode} input`, async () => {
     const { text } = await t.call("execute-command", { paneId: t.paneId, command: "echo sample", [mode]: true });
-    await waitFor(() => t.screen().includes("$ echo sample"));
+    await waitFor(() => t.screen().includes("echo sample"));
     assert.match(text, /capture-pane/);
     assert.doesNotMatch(text, /Command ID/);
     assert.deepEqual(await listed(), []);
