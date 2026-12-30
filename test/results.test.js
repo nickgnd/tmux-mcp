@@ -21,17 +21,32 @@ for (const shell of ["bash", "zsh", "fish"]) {
     });
 
     test("keeps the results of consecutive commands apart", async () => {
-      const first = await t.execute("echo AAA");
+      const first = await t.execute("sh -c 'echo A; sleep 0.5; echo AA'");
       const second = await t.execute("sh -c 'echo BBB; exit 3'");
       assert.deepEqual(await t.finished(second), { status: "error", exitCode: 3, output: "BBB" });
-      assert.deepEqual(await t.finished(first), { status: "completed", exitCode: 0, output: "AAA" });
+      assert.deepEqual(await t.finished(first), { status: "completed", exitCode: 0, output: "A\nAA" });
     });
 
     test("works in a narrow pane, without breaking long lines", async () => {
-      t.tmux("resize-window", "-t", "main", "-x", "20");
-      const { output } = await t.finished(await t.execute("seq -s, 1 20"));
-      t.tmux("resize-window", "-t", "main", "-x", "120");
+      const own = await start(shell);
+      own.tmux("resize-window", "-t", "main", "-x", "20");
+      const { output } = await own.finished(await own.execute("seq -s, 1 20"));
+      await own.stop();
       assert.match(output, /^1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,?$/);
+    });
+
+    test("ignores old text left on the line of the start marker", async () => {
+      const own = await start(shell);
+      await own.finished(await own.execute("printf '%0100d\\n' 1 2 3 4 5 6 7 8 9 10 11 12"));
+      await own.finished(await own.execute("printf '\\033[10A'"));
+      const { output } = await own.finished(await own.execute("echo hello"));
+      await own.stop();
+      assert.match(output, /^hello/);
+    });
+
+    test("accepts a final semicolon", async () => {
+      assert.equal((await t.finished(await t.execute("echo a;"))).output, "a");
+      assert.equal((await t.finished(await t.execute("find /dev/null -exec echo {} \\;"))).output, "/dev/null");
     });
 
     test("says a running command is still executing", async () => {
