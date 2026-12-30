@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { start } from "./helper.js";
+import { start, waitFor } from "./helper.js";
 
 for (const shell of ["bash", "zsh", "fish"]) {
   describe(shell, () => {
@@ -59,6 +61,63 @@ for (const shell of ["bash", "zsh", "fish"]) {
 
     test("accepts a final newline", async () => {
       assert.equal((await t.finished(await t.execute("echo a\n"))).output, "a");
+    });
+
+    for (const [command, output] of [
+      ["echo a # comment", "a"],
+      ["", ""],
+      ["echo \"hi!\" 'x\\y'", "hi! x\\y"],
+      ["echo a\necho b", "a\nb"]
+    ]) {
+      test(`returns the output of ${JSON.stringify(command)}`, async () => {
+        assert.deepEqual(await t.finished(await t.execute(command)), { status: "completed", exitCode: 0, output });
+      });
+    }
+
+    test("finishes a command that starts a background process", async context => {
+      const own = await start(shell);
+      context.after(() => own.stop());
+      assert.equal((await own.finished(await own.execute("sleep 0.1 &"))).exitCode, 0);
+    });
+
+    test("reports a missing quote", async () => {
+      const { status, output } = await t.finished(await t.execute("echo \"a"));
+      assert.equal(status, "error");
+      assert.notEqual(output, "");
+    });
+
+    test("removes a command with several lines typed during another one", async () => {
+      const first = await t.execute("sh -c 'echo A; sleep 0.5; echo AA'");
+      const second = await t.execute("echo B\necho BB");
+      assert.equal((await t.finished(first)).output, "A\nAA");
+      assert.equal((await t.finished(second)).output, "B\nBB");
+    });
+
+    const loop = shell === "fish" ? "while true; sleep 0.1; end" : "while true; do sleep 0.1; done";
+    for (const command of ["sleep 60", loop]) {
+      test(`says that ${command} was interrupted with C-c`, async context => {
+        const own = await start(shell);
+        context.after(() => own.stop());
+        const id = await own.execute(`echo started; ${command}`);
+        await waitFor(() => own.screen().includes("\nstarted"));
+        await own.call("send-keys", { paneId: own.paneId, keys: ["C-c"] });
+        await waitFor(async () => /^Exit code: 130$|may have been interrupted/m.test(await own.result(id)));
+      });
+    }
+
+    test("returns the real result of a script that handles C-c", async context => {
+      const own = await start(shell);
+      context.after(() => own.stop());
+      const script = join(own.dir, "script.sh");
+      writeFileSync(script, "trap 'sleep 0.5; echo cleaned; exit 7' INT; echo ready; while true; do sleep 0.1; done");
+      const id = await own.execute(`bash ${script}`);
+      await waitFor(() => own.screen().includes("\nready"));
+      await own.call("send-keys", { paneId: own.paneId, keys: ["C-c"] });
+      await waitFor(() => own.screen().includes("^C"));
+      assert.match(await own.result(id), /may have been interrupted/);
+      const { exitCode, output } = await own.finished(id);
+      assert.equal(exitCode, 7);
+      assert.match(output, /cleaned$/);
     });
 
     test("accepts a final semicolon", async () => {

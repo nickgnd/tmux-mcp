@@ -68,7 +68,7 @@ export async function executeTmux(args: string[]): Promise<string> {
   try {
     const tmuxArgs = ['-u', ...args.map(escapeTrailingSemicolon)];
     const { stdout } = sshArgs
-      ? await execFile('ssh', [...sshArgs, ...sshDefaults, ['tmux', ...tmuxArgs.map(quoteForRemoteShell)].join(' ')])
+      ? await execFile('ssh', [...sshArgs, ...sshDefaults, ['tmux', ...tmuxArgs.map(quoteForShell)].join(' ')])
       : await execFile('tmux', tmuxArgs);
     return stdout.trim();
   } catch (error: any) {
@@ -80,8 +80,8 @@ export async function executeTmux(args: string[]): Promise<string> {
 // ssh uses the first value it finds, so the options of the user win.
 const sshDefaults = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=2'];
 
-// ssh runs the command in the remote shell. Backslashes are quoted too, because fish reads them inside quotes.
-function quoteForRemoteShell(arg: string): string {
+// Backslashes are quoted too, because fish reads them inside quotes
+function quoteForShell(arg: string): string {
   return `'${arg.replace(/['\\]/g, char => `'\\${char}'`)}'`;
 }
 
@@ -253,7 +253,7 @@ const startMarker = (commandId: string) => `TMUX_MCP_START_${commandId.slice(0, 
 const endMarker = (commandId: string) => `TMUX_MCP_DONE_${commandId.slice(0, 8)}_`;
 
 // Commands sent while another one is running are printed by the terminal inside its output
-const typedCommands = /echo "TMUX_MCP_START_(\w{8})"; .*?; echo "TMUX_MCP_DONE_\w{8}_\$(\?|status)\."\n?/g;
+const typedCommands = /echo "TMUX_MCP_START_(\w{8})"; [\s\S]*?; echo "TMUX_MCP_DONE_\w{8}_\$(\?|status)\."\n?/g;
 
 // Execute a command in a tmux pane and track its execution
 export async function executeCommand(paneId: string, command: string, rawMode?: boolean, noEnter?: boolean): Promise<string> {
@@ -265,8 +265,8 @@ export async function executeCommand(paneId: string, command: string, rawMode?: 
     fullCommand = command;
   } else {
     const exitCode = shellConfig.type === 'fish' ? '$status' : '$?';
-    const trimmedCommand = command.replace(/\n+$/, '').replace(/(?<!\\);\s*$/, '');
-    fullCommand = `echo "${startMarker(commandId)}"; ${trimmedCommand}; echo "${endMarker(commandId)}${exitCode}."`;
+    // eval keeps the end of the command, for example a comment, away from the end marker
+    fullCommand = `echo "${startMarker(commandId)}"; eval ${quoteForShell(command)}; echo "${endMarker(commandId)}${exitCode}."`;
   }
 
   // Store command in tracking map
@@ -295,6 +295,17 @@ export async function executeCommand(paneId: string, command: string, rawMode?: 
   return commandId;
 }
 
+// The typed start marker is followed by a quote, the printed one is not
+function afterStart(commandId: string, content: string): string | undefined {
+  const start = content.match(new RegExp(`[\\s\\S]*${startMarker(commandId)}(?!").*\\n`));
+  return start ? content.slice(start[0].length) : undefined;
+}
+
+async function isShellInForeground(paneId: string): Promise<boolean> {
+  const command = await executeTmux(['display-message', '-p', '-t', paneId, '#{pane_current_command}']);
+  return ['sh', 'bash', 'zsh', 'fish'].includes(command);
+}
+
 export async function checkCommandStatus(commandId: string): Promise<CommandExecution | null> {
   const command = activeCommands.get(commandId);
   if (!command) return null;
@@ -310,14 +321,16 @@ export async function checkCommandStatus(commandId: string): Promise<CommandExec
 
   // The typed command line contains the end marker too, but not followed by an exit code
   const end = content.match(new RegExp(`${endMarker(commandId)}(\\d+)\\.`));
-  if (!end) return command;
+  if (!end) {
+    // C-c can cancel the whole line, end marker included. A running shell script looks the same, so this is not final.
+    if (afterStart(commandId, content)?.includes('^C') && await isShellInForeground(command.paneId)) {
+      return { ...command, result: 'The command may have been interrupted with C-c. Use capture-pane to check if it is still running.' };
+    }
+    return command;
+  }
 
-  // The typed start marker is followed by a quote, the printed one is not
   const beforeEnd = content.slice(0, end.index);
-  const start = beforeEnd.match(new RegExp(`[\\s\\S]*${startMarker(commandId)}(?!").*\\n`));
-  const output = start
-    ? beforeEnd.slice(start[0].length)
-    : `[Start of the output not captured]\n${beforeEnd}`;
+  const output = afterStart(commandId, beforeEnd) ?? `[Start of the output not captured]\n${beforeEnd}`;
 
   const ids = getActiveCommandIds();
   const laterIds = ids.slice(ids.indexOf(commandId) + 1).map(id => id.slice(0, 8));
