@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { start } from "./helper.js";
 
 let t;
@@ -31,3 +32,21 @@ for (const [name, args] of calls) {
     assert.equal(existsSync(marker), false);
   });
 }
+
+// tmux runs #(command) in formats. A single job is often killed before it starts, so send many.
+const jobs = marker => `#(touch ${marker})` + Array.from({ length: 19 }, (_, i) => `#(true ${i})`).join("");
+
+test("create-window does not run tmux formats in the name", async () => {
+  const marker = join(t.dir, "window-format");
+  const window = await t.json("create-window", { sessionId: "main", name: jobs(marker) });
+  assert.equal(window.name, jobs(marker));
+  await sleep(500);
+  assert.equal(existsSync(marker), false);
+});
+
+test("create-session does not run tmux formats in the name", async () => {
+  const marker = join(t.dir, "session-format");
+  await t.call("create-session", { name: jobs(marker) });
+  await sleep(500);
+  assert.equal(existsSync(marker), false);
+});

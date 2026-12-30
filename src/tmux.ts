@@ -71,6 +71,11 @@ function escapeTrailingSemicolon(arg: string): string {
   return arg.replace(/;$/, '\\;');
 }
 
+// tmux expands formats in new names, and `#(command)` runs a shell command
+function escapeFormat(name: string): string {
+  return name.replaceAll('#', '##');
+}
+
 /**
  * Check if tmux server is running
  */
@@ -170,15 +175,16 @@ export async function capturePaneContent(paneId: string, lines: number = 200, in
  * Create a new tmux session
  */
 export async function createSession(name: string): Promise<TmuxSession | null> {
-  await executeTmux(['new-session', '-d', '-s', name]);
-  return findSessionByName(name);
+  const sessionId = await executeTmux(['new-session', '-d', '-P', '-F', '#{session_id}', '-s', escapeFormat(name)]);
+  const sessions = await listSessions();
+  return sessions.find(session => session.id === sessionId) || null;
 }
 
 /**
  * Create a new window in a session
  */
 export async function createWindow(sessionId: string, name: string): Promise<TmuxWindow | null> {
-  const windowId = await executeTmux(['new-window', '-P', '-F', '#{window_id}', '-t', sessionId, '-n', name]);
+  const windowId = await executeTmux(['new-window', '-P', '-F', '#{window_id}', '-t', sessionId, '-n', escapeFormat(name)]);
   const windows = await listWindows(sessionId);
   return windows.find(window => window.id === windowId) || null;
 }
@@ -217,7 +223,7 @@ export async function splitPane(
 
   // Add size if specified (as percentage)
   if (size !== undefined && size > 0 && size < 100) {
-    args.push('-p', String(size));
+    args.push('-l', `${size}%`);
   }
 
   const [windowId, paneId] = (await executeTmux(args)).split(':');
