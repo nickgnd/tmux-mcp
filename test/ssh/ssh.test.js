@@ -62,6 +62,18 @@ for (const shell of ["bash", "zsh", "fish"]) {
       });
     }
 
+    test("runs commands with quotes, comments and several lines", async () => {
+      const { output } = await t.finished(await t.execute(paneId, "echo \"it's\" 'x\\y' # comment\necho \"$HOME\""));
+      assert.equal(output, `it's x\\y\n/home/${shell}-user`);
+    });
+
+    test("says that a command was interrupted with C-c", async () => {
+      const id = await t.execute(paneId, "echo started; sleep 60");
+      await waitFor(async () => (await t.call("capture-pane", { paneId })).text.includes("\nstarted"));
+      await t.call("send-keys", { paneId, keys: ["C-c"] });
+      await waitFor(async () => /^Exit code: 130$|may have been interrupted/m.test(await t.result(id)));
+    });
+
     test("keeps backslashes", async () => {
       await t.call("execute-command", { paneId, command: "one\\two\\\\'\\", noEnter: true });
       await waitFor(async () => (await t.call("capture-pane", { paneId })).text.includes("one\\two\\\\'\\"));
