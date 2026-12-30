@@ -17,7 +17,8 @@ const shells = {
 
 // Starts the MCP server and connects to it
 export async function connect(args, env = process.env) {
-  const client = new Client({ name: "test", version: "1.0.0" });
+  // Many clients still use the previous protocol. Set it here, because the default of the SDK can change.
+  const client = new Client({ name: "test", version: "1.0.0" }, { versionNegotiation: { mode: "legacy" } });
   await client.connect(new StdioClientTransport({
     command: process.execPath,
     args: [serverPath, ...args],
