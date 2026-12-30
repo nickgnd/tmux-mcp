@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-const serverPath = fileURLToPath(new URL("../build/index.js", import.meta.url));
+export const serverPath = fileURLToPath(new URL("../build/index.js", import.meta.url));
 
 const shells = {
   bash: "bash --noprofile --norc",
@@ -65,7 +65,7 @@ export async function start(shell = "bash", extraEnv = {}) {
   await waitFor(() => screen() !== "");
 
   return {
-    ...server, dir, tmux, paneId, screen,
+    ...server, dir, env, tmux, paneId, screen,
     execute: command => server.execute(paneId, command),
     stop: async () => {
       await server.client.close();
