@@ -78,6 +78,44 @@ Or in the Claude Desktop JSON config:
 
 The MCP server needs to know the shell only when executing commands, to properly read its exit status.
 
+### Remote machines over SSH
+
+Use `--ssh` to work with the tmux of another machine:
+
+```json
+"mcpServers": {
+  "tmux-remote": {
+    "command": "npx",
+    "args": ["-y", "tmux-mcp", "--ssh=user@host", "--shell-type=bash"]
+  }
+}
+```
+
+- `ssh user@host` must log in without asking anything, for example with an SSH key. Connect once by hand first, to accept the host.
+- `--shell-type` is the shell on the remote machine.
+- Each server connects to one machine. Add one server for each machine you need.
+
+You can add SSH options after the host, for example `--ssh="user@host -p 2222 -i ~/.ssh/my_key"`. Options cannot
+contain spaces. For anything more, use a host from your `~/.ssh/config`.
+
+**Make it faster.** Every tmux command opens a new SSH connection. To share one, add this to your `~/.ssh/config`:
+
+```
+Host my-server
+  HostName example.com
+  User me
+  ControlMaster auto
+  ControlPath ~/.ssh/control-%C
+  ControlPersist 10m
+```
+
+Then use `--ssh=my-server`.
+
+**If the remote machine does not find `tmux`,** add its folder to the `PATH` in a file that the shell also reads for
+SSH commands: at the top of `~/.bashrc` for bash, `~/.zshenv` for zsh, `~/.config/fish/config.fish` for fish.
+
+SSH is tested with Linux as the remote machine.
+
 ### Running in Docker
 
 A `Dockerfile` is included, mainly so the server can be built and inspected in a
