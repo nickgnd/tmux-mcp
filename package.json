@@ -1,6 +1,6 @@
 {
   "name": "tmux-mcp",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "MCP Server for interfacing with tmux sessions",
   "type": "module",
   "main": "build/index.js",
