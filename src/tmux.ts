@@ -29,13 +29,14 @@ export interface TmuxPane {
 
 interface CommandExecution {
   id: string;
+  submission: number;
+  expiry?: NodeJS.Timeout;
   paneId: string;
   command: string;
   status: 'pending' | 'completed' | 'error';
   startTime: Date;
   result?: string;
   exitCode?: number;
-  rawMode?: boolean;
 }
 
 export type ShellType = 'bash' | 'zsh' | 'fish';
@@ -250,56 +251,72 @@ export async function splitPane(
 // Map to track ongoing command executions
 const activeCommands = new Map<string, CommandExecution>();
 
-const startMarker = (commandId: string) => `TMUX_MCP_START_${commandId.slice(0, 8)}`;
-const endMarker = (commandId: string) => `TMUX_MCP_DONE_${commandId.slice(0, 8)}_`;
+const finishedLifetimeMs = 30 * 60 * 1000;
+const pendingLifetimeMs = 24 * 60 * 60 * 1000;
+
+function expireIn(command: CommandExecution, ms: number): void {
+  clearTimeout(command.expiry);
+  command.expiry = setTimeout(() => activeCommands.delete(command.id), ms).unref();
+}
+
+// The markers have the number of the command, so later commands are recognized even when they are no longer tracked
+const markerPrefix = randomUUID().slice(0, 8);
+let submissions = 0;
+
+const startMarker = (submission: number) => `TMUX_MCP_START_${markerPrefix}_${submission}_`;
+const endMarker = (submission: number) => `TMUX_MCP_DONE_${markerPrefix}_${submission}_`;
 
 // Commands sent while another one is running are printed by the terminal inside its output
-const typedCommands = / ?echo "TMUX_MCP_START_(\w{8})"; [\s\S]*?; echo "TMUX_MCP_DONE_\w{8}_\$(\?|status)\."\n?/g;
+const typedCommands = new RegExp(` ?echo "TMUX_MCP_START_${markerPrefix}_(\\d+)_"; [\\s\\S]*?; echo "TMUX_MCP_DONE_${markerPrefix}_\\d+_\\$(\\?|status)\\."\\n?`, 'g');
 
-// Execute a command in a tmux pane and track its execution
-export async function executeCommand(paneId: string, command: string, rawMode?: boolean, noEnter?: boolean): Promise<string> {
-  // Generate unique ID for this command execution
-  const commandId = randomUUID();
-
-  let fullCommand: string;
-  if (rawMode || noEnter) {
-    fullCommand = command;
-  } else {
-    const exitCode = shellConfig.type === 'fish' ? '$status' : '$?';
-    // The first space keeps the command out of the shell history.
-    // eval keeps the end of the command, for example a comment, away from the end marker.
-    fullCommand = ` echo "${startMarker(commandId)}"; eval ${quoteForShell(command)}; echo "${endMarker(commandId)}${exitCode}."`;
-  }
-
-  // Store command in tracking map
-  activeCommands.set(commandId, {
-    id: commandId,
-    paneId,
-    command,
-    status: 'pending',
-    startTime: new Date(),
-    rawMode: rawMode || noEnter
-  });
-
-  // Send the command to the tmux pane
+// Send input to a tmux pane, without tracking it
+export async function sendInput(paneId: string, input: string, noEnter?: boolean): Promise<void> {
   if (noEnter) {
-    if (isTmuxKey(fullCommand)) {
-      await executeTmux(['send-keys', '-t', paneId, fullCommand]);
+    if (isTmuxKey(input)) {
+      await executeTmux(['send-keys', '-t', paneId, input]);
     } else {
       // For regular text, send each character individually to ensure proper processing
       // This handles both single characters (like 'q', 'f') and strings (like 'beam')
-      await executeTmux(['send-keys', '-t', paneId, ...fullCommand]);
+      await executeTmux(['send-keys', '-t', paneId, ...input]);
     }
   } else {
-    await executeTmux(['send-keys', '-t', paneId, '--', fullCommand, 'Enter']);
+    await executeTmux(['send-keys', '-t', paneId, '--', input, 'Enter']);
+  }
+}
+
+// Execute a command in a tmux pane and track its execution
+export async function executeCommand(paneId: string, command: string): Promise<string> {
+  const submission = ++submissions;
+  const exitCode = shellConfig.type === 'fish' ? '$status' : '$?';
+  // The first space keeps the command out of the shell history.
+  // eval keeps the end of the command, for example a comment, away from the end marker.
+  const fullCommand = ` echo "${startMarker(submission)}"; eval ${quoteForShell(command)}; echo "${endMarker(submission)}${exitCode}."`;
+
+  const execution: CommandExecution = {
+    id: randomUUID(),
+    submission,
+    paneId,
+    command,
+    status: 'pending',
+    startTime: new Date()
+  };
+  activeCommands.set(execution.id, execution);
+  expireIn(execution, pendingLifetimeMs);
+
+  try {
+    await sendInput(paneId, fullCommand);
+  } catch (error) {
+    clearTimeout(execution.expiry);
+    activeCommands.delete(execution.id);
+    throw error;
   }
 
-  return commandId;
+  return execution.id;
 }
 
 // The typed start marker is followed by a quote, the printed one is not
-function afterStart(commandId: string, content: string): string | undefined {
-  const start = content.match(new RegExp(`[\\s\\S]*${startMarker(commandId)}(?!").*\\n`));
+function afterStart(submission: number, content: string): string | undefined {
+  const start = content.match(new RegExp(`[\\s\\S]*${startMarker(submission)}(?!").*\\n`));
   return start ? content.slice(start[0].length) : undefined;
 }
 
@@ -308,40 +325,39 @@ async function isShellInForeground(paneId: string): Promise<boolean> {
   return ['sh', 'bash', 'zsh', 'fish'].includes(command);
 }
 
+const isFinished = (command: CommandExecution) => command.status !== 'pending';
+
 export async function checkCommandStatus(commandId: string): Promise<CommandExecution | null> {
   const command = activeCommands.get(commandId);
   if (!command) return null;
 
-  if (command.status !== 'pending') return command;
+  if (isFinished(command)) return command;
 
+  expireIn(command, pendingLifetimeMs);
   const content = await capturePaneContent(command.paneId, 1000, false, true);
-
-  if (command.rawMode) {
-    command.result = 'Status tracking unavailable for rawMode commands. Use capture-pane to monitor interactive apps instead.';
-    return command;
-  }
+  // Another check can finish first
+  if (isFinished(command)) return command;
 
   // The typed command line contains the end marker too, but not followed by an exit code
-  const end = content.match(new RegExp(`${endMarker(commandId)}(\\d+)\\.`));
+  const end = content.match(new RegExp(`${endMarker(command.submission)}(\\d+)\\.`));
   if (!end) {
     // C-c can cancel the whole line, end marker included. A running shell script looks the same, so this is not final.
-    if (afterStart(commandId, content)?.includes('^C') && await isShellInForeground(command.paneId)) {
+    if (afterStart(command.submission, content)?.includes('^C') && await isShellInForeground(command.paneId)) {
+      if (isFinished(command)) return command;
       return { ...command, result: 'The command may have been interrupted with C-c. Use get-command-result again, or capture-pane, to check if it is still running.' };
     }
     return command;
   }
 
   const beforeEnd = content.slice(0, end.index);
-  const output = afterStart(commandId, beforeEnd) ?? `[Start of the output not captured]\n${beforeEnd}`;
-
-  const ids = getActiveCommandIds();
-  const laterIds = ids.slice(ids.indexOf(commandId) + 1).map(id => id.slice(0, 8));
+  const output = afterStart(command.submission, beforeEnd) ?? `[Start of the output not captured]\n${beforeEnd}`;
 
   command.exitCode = parseInt(end[1], 10);
   command.status = command.exitCode === 0 ? 'completed' : 'error';
   command.result = output
-    .replace(typedCommands, (text, id) => laterIds.includes(id) ? '' : text)
+    .replace(typedCommands, (text, submission) => Number(submission) > command.submission ? '' : text)
     .trimEnd();
+  expireIn(command, finishedLifetimeMs);
 
   return command;
 }
@@ -358,7 +374,7 @@ export async function executeCommandAndWait(
   pollIntervalMs: number,
   signal: AbortSignal
 ): Promise<CommandExecution> {
-  const commandId = await executeCommand(paneId, command, false, false);
+  const commandId = await executeCommand(paneId, command);
 
   const deadline = Date.now() + timeoutMs;
 
@@ -385,19 +401,6 @@ export async function executeCommandAndWait(
 // Get all active command IDs
 export function getActiveCommandIds(): string[] {
   return Array.from(activeCommands.keys());
-}
-
-// Clean up completed commands older than a certain time
-export function cleanupOldCommands(maxAgeMinutes: number = 60): void {
-  const now = new Date();
-
-  for (const [id, command] of activeCommands.entries()) {
-    const ageMinutes = (now.getTime() - command.startTime.getTime()) / (1000 * 60);
-
-    if (command.status !== 'pending' && ageMinutes > maxAgeMinutes) {
-      activeCommands.delete(id);
-    }
-  }
 }
 
 // Key names that tmux's `send-keys` understands, in addition to single characters.

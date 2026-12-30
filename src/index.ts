@@ -393,25 +393,24 @@ function createServer() {
       inputSchema: z.object({
         paneId: z.string().describe("ID of the tmux pane"),
         command: z.string().describe("Command to execute"),
-        rawMode: z.boolean().optional().describe("Execute command without wrapper markers for REPL/interactive compatibility. Disables get-command-result status tracking. Use capture-pane after execution to verify command outcome."),
+        rawMode: z.boolean().optional().describe("Execute command without wrapper markers for REPL/interactive compatibility. Disables get-command-result status tracking, so no Command ID is returned. Use capture-pane after execution to verify command outcome."),
         noEnter: z.boolean().optional().describe("Send keystrokes without pressing Enter. For TUI navigation in apps like btop, vim, less. Supports special keys (Up, Down, Escape, Tab, etc.), modifiers (C-c, M-x, S-Up) and strings (sent char-by-char for proper filtering). Automatically applies rawMode. Use capture-pane after to see results.")
       })
     },
     async ({ paneId, command, rawMode, noEnter }) => {
       try {
-        // If noEnter is true, automatically apply rawMode
-        const effectiveRawMode = noEnter || rawMode;
-        const commandId = await tmux.executeCommand(paneId, command, effectiveRawMode, noEnter);
-
-        if (effectiveRawMode) {
+        if (rawMode || noEnter) {
+          await tmux.sendInput(paneId, command, noEnter);
           const modeText = noEnter ? "Keys sent without Enter" : "Interactive command started (rawMode)";
           return {
             content: [{
               type: "text",
-              text: `${modeText}.\n\nStatus tracking is disabled.\nUse 'capture-pane' with paneId '${paneId}' to verify the command outcome.\n\nCommand ID: ${commandId}`
+              text: `${modeText}.\n\nStatus tracking is disabled.\nUse 'capture-pane' with paneId '${paneId}' to verify the command outcome.`
             }]
           };
         }
+
+        const commandId = await tmux.executeCommand(paneId, command);
 
         // Create the resource URI for this command's results
         const resourceUri = `tmux://command/${commandId}/result`;
@@ -485,7 +484,7 @@ function createServer() {
   server.registerTool(
     "get-command-result",
     {
-      description: "Get the result of an executed command",
+      description: "Get the result of an executed command. Results expire 30 minutes after completion is detected. Pending records expire 24 hours after submission or the last status check. Expiry never stops a command.",
       inputSchema: z.object({
         commandId: z.string().describe("ID of the executed command")
       })
@@ -633,9 +632,6 @@ function createServer() {
     "Command Execution Result",
     new ResourceTemplate("tmux://command/{commandId}/result", {
       list: async () => {
-        // Only list active commands that aren't too old
-        tmux.cleanupOldCommands(10); // Clean commands older than 10 minutes
-
         const resources = [];
         for (const id of tmux.getActiveCommandIds()) {
           const command = tmux.getCommand(id);
@@ -672,8 +668,6 @@ function createServer() {
         // Format the response based on command status
         let resultText;
         if (command.status === 'pending') {
-          // For rawMode commands, we set a result message while status remains 'pending'
-          // since we can't track their actual completion
           if (command.result) {
             resultText = `Status: ${command.status}\nCommand: ${command.command}\n\n--- Message ---\n${command.result}`;
           } else {
