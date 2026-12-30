@@ -441,8 +441,8 @@ function createServer() {
       inputSchema: z.object({
         paneId: z.string().describe("ID of the tmux pane"),
         command: z.string().describe("Command to execute, with the same rules as in 'execute-command'"),
-        timeout: z.number().min(1).max(600).optional().describe("Maximum time to wait for completion, in seconds. Default: 30. Max: 600 (10 min). Many clients stop waiting after 60 seconds, and then you do not get the Command ID: for longer commands, prefer 'execute-command'. If exceeded, the tool returns with status 'pending' and the command keeps running in the pane."),
-        pollInterval: z.number().min(50).max(5000).optional().describe("Polling interval in milliseconds while waiting. Default: 500. Lower values give faster response but more tmux calls.")
+        timeout: z.number().min(1).max(600).optional().describe("Maximum time to wait for completion, in seconds, after the command is sent. Default: 30. Max: 600 (10 min). Many clients stop waiting after 60 seconds, and then you do not get the Command ID: for longer commands, prefer 'execute-command'. If exceeded, the tool returns with status 'pending' and does not stop the command, which may still be running or have just finished."),
+        pollInterval: z.number().min(50).max(5000).optional().describe("Polling interval in milliseconds while waiting. Default: 500. No check starts after the timeout. Lower values give faster response but more tmux calls.")
       })
     },
     async ({ paneId, command, timeout, pollInterval }, ctx) => {
@@ -457,7 +457,7 @@ function createServer() {
           resultText = `Status: pending\nCommand: ${result.command}\nCommand ID: ${result.id}\n\n${result.result}`;
         } else if (result.status === 'pending') {
           const resourceUri = `tmux://command/${result.id}/result`;
-          resultText = `Status: pending (timeout of ${timeout ?? 30}s reached)\nCommand: ${result.command}\nCommand ID: ${result.id}\n\nThe command is still running in the pane. Poll 'get-command-result' with this Command ID, or read resource ${resourceUri}, to retrieve the final output.`;
+          resultText = `Status: pending (timeout of ${timeout ?? 30}s reached)\nCommand: ${result.command}\nCommand ID: ${result.id}\n\nThe command may still be running in the pane. Poll 'get-command-result' with this Command ID, or read resource ${resourceUri}, to retrieve the final output.`;
         } else {
           resultText = `Status: ${result.status}\nExit code: ${result.exitCode}\nCommand: ${result.command}\n\n--- Output ---\n${result.result ?? ''}`;
         }

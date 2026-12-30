@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { after, before, describe, test } from "node:test";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 import { connect, start, waitFor } from "./helper.js";
 
 for (const shell of ["bash", "zsh", "fish"]) {
@@ -17,7 +19,7 @@ for (const shell of ["bash", "zsh", "fish"]) {
 
     test("returns the command ID when the time is over", async () => {
       const text = await run("sleep 1.5; echo done", { timeout: 1 });
-      assert.match(text, /^Status: pending[\s\S]*still running/);
+      assert.match(text, /^Status: pending[\s\S]*may still be running/);
       assert.equal((await t.finished(text.match(/Command ID: (\S+)/)[1])).output, "done");
     });
 
@@ -56,3 +58,66 @@ test("stops waiting when the client disconnects", async () => {
     await t.stop();
   }
 });
+
+// capture-pane reads the output, display-message reads the program in the foreground
+for (const slow of ["capture-pane", "display-message"]) {
+  describe(`when ${slow} does not answer`, () => {
+    let t, server, slowPid;
+    beforeEach(async () => {
+      t = await start();
+      const bin = join(t.dir, "bin");
+      mkdirSync(bin);
+      slowPid = join(t.dir, "slow-pid");
+      writeFileSync(join(bin, "tmux"), `#!/bin/sh
+if [ "$2" = ${slow} ] && [ -d "$TMUX_TMPDIR/bin" ]; then echo $$ > "$TMUX_TMPDIR/slow-pid"; exec sleep 20; fi
+PATH="\${PATH#*:}"
+exec tmux "$@"
+`, { mode: 0o755 });
+      server = await connect([], { ...t.env, PATH: `${bin}:${t.env.PATH}` });
+    });
+    afterEach(async () => {
+      await server.client.close();
+      await t.stop();
+    });
+
+    const isSlowRunning = () => {
+      try {
+        return process.kill(Number(readFileSync(slowPid, "utf8")), 0);
+      } catch {
+        return false;
+      }
+    };
+    const wait = (options, timeout) => server.client.callTool({
+      name: "execute-command-wait",
+      arguments: { paneId: t.paneId, command: "echo '^C'; sleep 2; echo done", timeout }
+    }, options);
+
+    test("returns the command ID when the time is over", async () => {
+      const started = Date.now();
+      // Not a whole number of milliseconds
+      const { text } = (await wait({}, 1.0005)).content[0];
+      assert.ok(Date.now() - started < 1900);
+      assert.match(text, /^Status: pending \(timeout/);
+      rmSync(join(t.dir, "bin"), { recursive: true });
+      assert.match((await server.finished(text.match(/Command ID: (\S+)/)[1])).output, /done$/);
+    });
+
+    test("stops reading when the client cancels, not the command", async () => {
+      const controller = new AbortController();
+      const result = wait({ signal: controller.signal }, 30).catch(() => {});
+      await waitFor(isSlowRunning);
+      controller.abort();
+      await result;
+      await waitFor(() => !isSlowRunning(), 1500);
+      await waitFor(() => t.screen().includes("\ndone"));
+    });
+
+    test("stops when the client disconnects", async () => {
+      wait({}, 30).catch(() => {});
+      await waitFor(isSlowRunning);
+      const closing = Date.now();
+      await server.client.close();
+      assert.ok(Date.now() - closing < 1900);
+    });
+  });
+}

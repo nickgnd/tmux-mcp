@@ -66,12 +66,12 @@ export function setSshConnection(connection: string): void {
  * preventing command injection.
  * Without -u, tmux replaces accents and symbols with _ when no language is set.
  */
-export async function executeTmux(args: string[]): Promise<string> {
+export async function executeTmux(args: string[], signal?: AbortSignal): Promise<string> {
   try {
     const tmuxArgs = ['-u', ...args.map(escapeTrailingSemicolon)];
     const { stdout } = sshArgs
-      ? await execFile('ssh', [...sshArgs, ...sshDefaults, ['tmux', ...tmuxArgs.map(quoteForShell)].join(' ')])
-      : await execFile('tmux', tmuxArgs);
+      ? await execFile('ssh', [...sshArgs, ...sshDefaults, ['tmux', ...tmuxArgs.map(quoteForShell)].join(' ')], { signal })
+      : await execFile('tmux', tmuxArgs, { signal });
     // The space at the start of a pane is part of its content
     return args[0] === 'capture-pane' ? stdout.trimEnd() : stdout.trim();
   } catch (error: any) {
@@ -181,12 +181,12 @@ export async function listPanes(windowId: string): Promise<TmuxPane[]> {
 /**
  * Capture content from a specific pane, by default the latest 200 lines.
  */
-export async function capturePaneContent(paneId: string, lines: number = 200, includeColors: boolean = false, joinWrappedLines: boolean = false): Promise<string> {
+export async function capturePaneContent(paneId: string, lines: number = 200, includeColors: boolean = false, joinWrappedLines: boolean = false, signal?: AbortSignal): Promise<string> {
   const args = ['capture-pane', '-p'];
   if (includeColors) args.push('-e');
   if (joinWrappedLines) args.push('-J');
   args.push('-t', paneId, '-S', `-${lines}`, '-E', '-');
-  return executeTmux(args);
+  return executeTmux(args, signal);
 }
 
 /**
@@ -321,21 +321,21 @@ function afterStart(submission: number, content: string): string | undefined {
   return start ? content.slice(start[0].length) : undefined;
 }
 
-async function isShellInForeground(paneId: string): Promise<boolean> {
-  const command = await executeTmux(['display-message', '-p', '-t', paneId, '#{pane_current_command}']);
+async function isShellInForeground(paneId: string, signal?: AbortSignal): Promise<boolean> {
+  const command = await executeTmux(['display-message', '-p', '-t', paneId, '#{pane_current_command}'], signal);
   return ['sh', 'bash', 'zsh', 'fish'].includes(command);
 }
 
 const isFinished = (command: CommandExecution) => command.status !== 'pending';
 
-export async function checkCommandStatus(commandId: string): Promise<CommandExecution | null> {
+export async function checkCommandStatus(commandId: string, signal?: AbortSignal): Promise<CommandExecution | null> {
   const command = activeCommands.get(commandId);
   if (!command) return null;
 
   if (isFinished(command)) return command;
 
   expireIn(command, pendingLifetimeMs);
-  const content = await capturePaneContent(command.paneId, 1000, false, true);
+  const content = await capturePaneContent(command.paneId, 1000, false, true, signal);
   // Another check can finish first
   if (isFinished(command)) return command;
 
@@ -343,7 +343,7 @@ export async function checkCommandStatus(commandId: string): Promise<CommandExec
   const end = content.match(new RegExp(`${endMarker(command.submission)}(\\d+)\\.`));
   if (!end) {
     // C-c can cancel the whole line, end marker included. A running shell script looks the same, so this is not final.
-    if (afterStart(command.submission, content)?.includes('^C') && await isShellInForeground(command.paneId)) {
+    if (afterStart(command.submission, content)?.includes('^C') && await isShellInForeground(command.paneId, signal)) {
       if (isFinished(command)) return command;
       return { ...command, result: 'The command may have been interrupted with C-c. Use get-command-result again, or capture-pane, to check if it is still running.' };
     }
@@ -377,25 +377,32 @@ export async function executeCommandAndWait(
 ): Promise<CommandExecution> {
   const commandId = await executeCommand(paneId, command);
 
-  const deadline = Date.now() + timeoutMs;
+  // Stops the check in progress when the time is over, or when the client cancels the call or disconnects
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  const timer = setTimeout(stop, timeoutMs);
+  signal.addEventListener('abort', stop);
+  if (signal.aborted) stop();
 
-  while (true) {
-    const status = await checkCommandStatus(commandId).catch(error => {
-      throw new Error(`${error.message}\n\nThe command was sent and may still be running. Use 'get-command-result' to try again.\nCommand ID: ${commandId}`);
-    });
+  try {
+    while (true) {
+      const status = await checkCommandStatus(commandId, controller.signal);
 
-    // A pending command has a result only when it looks interrupted
-    if (status && (status.status !== 'pending' || status.result)) {
-      return status;
+      // A pending command has a result only when it looks interrupted
+      if (status && (status.status !== 'pending' || status.result)) {
+        return status;
+      }
+
+      await sleep(pollIntervalMs, undefined, { signal: controller.signal });
     }
-
-    if (Date.now() >= deadline) {
-      return status ?? (activeCommands.get(commandId) as CommandExecution);
+  } catch (error: any) {
+    if (controller.signal.aborted && !signal.aborted) {
+      return activeCommands.get(commandId) as CommandExecution;
     }
-
-    const remaining = deadline - Date.now();
-    // Throws when the client cancels the call or disconnects
-    await sleep(Math.min(pollIntervalMs, remaining), undefined, { signal });
+    throw new Error(`${error.message}\n\nThe command was sent and may still be running. Use 'get-command-result' to try again.\nCommand ID: ${commandId}`);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', stop);
   }
 }
 
