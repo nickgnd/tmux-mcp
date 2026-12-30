@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { afterEach, beforeEach, test } from "node:test";
 import { start, waitFor } from "./helper.js";
 
 let t;
-before(async () => { t = await start(); });
-after(() => t.stop());
+beforeEach(async () => { t = await start(); });
+afterEach(() => t.stop());
 
 test("creates, finds and kills a session", async () => {
   const session = await t.json("create-session", { name: "work" });
