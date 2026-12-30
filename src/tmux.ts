@@ -72,7 +72,8 @@ export async function executeTmux(args: string[]): Promise<string> {
     const { stdout } = sshArgs
       ? await execFile('ssh', [...sshArgs, ...sshDefaults, ['tmux', ...tmuxArgs.map(quoteForShell)].join(' ')])
       : await execFile('tmux', tmuxArgs);
-    return stdout.trim();
+    // The space at the start of a pane is part of its content
+    return args[0] === 'capture-pane' ? stdout.trimEnd() : stdout.trim();
   } catch (error: any) {
     throw new Error(`Failed to execute tmux command: ${error.stderr || error.message}`);
   }
