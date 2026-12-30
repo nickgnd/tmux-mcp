@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { connect, waitFor } from "../helper.js";
+
+const run = (command, ...args) => execFileSync(command, args, { encoding: "utf8", stdio: "pipe" }).trim();
+
+const dir = mkdtempSync(join(tmpdir(), "tmux-mcp-ssh-"));
+let container, port;
+
+// -F /dev/null: do not read the SSH configuration of the machine that runs the tests
+const connection = (user, options = "") =>
+  `${user}@127.0.0.1 -F /dev/null -p ${port} -i ${dir}/key -o IdentitiesOnly=yes ` +
+  `-o UserKnownHostsFile=${dir}/known_hosts ${options}`;
+
+before(async () => {
+  run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", `${dir}/key`);
+  run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", `${dir}/other-key`);
+  const image = run("docker", "build", "-q", fileURLToPath(new URL(".", import.meta.url)));
+  container = run("docker", "run", "-d", "--rm", "-p", "127.0.0.1::22",
+    "-e", `PUBLIC_KEY=${readFileSync(`${dir}/key.pub`, "utf8").trim()}`, image);
+  port = run("docker", "port", container, "22").split(":").pop();
+  await waitFor(() => {
+    try {
+      run("ssh", ...connection("bash-user").trim().split(" "), "-o", "StrictHostKeyChecking=accept-new", "true");
+      return true;
+    } catch {
+      return false;
+    }
+  });
+});
+
+after(() => {
+  run("docker", "stop", "-t", "1", container);
+  rmSync(dir, { recursive: true });
+});
+
+for (const shell of ["bash", "zsh", "fish"]) {
+  describe(shell, () => {
+    let t, paneId;
+    before(async () => {
+      t = await connect(["--shell-type", shell, "--ssh", connection(`${shell}-user`)]);
+      const session = await t.json("create-session", { name: "main" });
+      [{ id: paneId }] = await t.json("list-panes", { windowId: session.id });
+      await waitFor(async () => (await t.call("capture-pane", { paneId })).text !== "No content captured");
+    });
+    after(() => t.client.close());
+
+    test("runs commands on the remote machine", async () => {
+      const user = await t.finished(await t.execute(paneId, "whoami"));
+      assert.deepEqual(user, { status: "completed", exitCode: 0, output: `${shell}-user` });
+      const failed = await t.finished(await t.execute(paneId, "sh -c 'echo \"a  b\"; exit 7'"));
+      assert.deepEqual(failed, { status: "error", exitCode: 7, output: "a  b" });
+    });
+
+    for (const name of ["it's", 'say "hi"', "$HOME `id` $(id)", "a;b;", "#{x} * ? ~ !", "é ❯ 日本"]) {
+      test(`keeps the name ${name}`, async () => {
+        assert.equal((await t.json("create-window", { sessionId: "main", name })).name, name);
+      });
+    }
+
+    test("keeps backslashes", async () => {
+      await t.call("execute-command", { paneId, command: "one\\two\\\\'\\", noEnter: true });
+      await waitFor(async () => (await t.call("capture-pane", { paneId })).text.includes("one\\two\\\\'\\"));
+    });
+
+    test("does not run its arguments in the remote shell", async () => {
+      const marker = `/tmp/injected-${shell}`;
+      for (const payload of [`'; touch ${marker} #`, `\\'; touch ${marker} #`, `$(touch ${marker})`, `\n touch ${marker} #`]) {
+        await t.call("list-windows", { sessionId: payload });
+        await t.call("create-window", { sessionId: "main", name: payload });
+      }
+      assert.equal(run("docker", "exec", container, "find", "/tmp", "-name", `injected-${shell}`), "");
+    });
+  });
+}
+
+async function failure(ssh) {
+  const t = await connect(["--ssh", ssh]);
+  const result = await t.call("list-sessions");
+  await t.client.close();
+  assert.equal(result.isError, true);
+  return result.text;
+}
+
+test("reports a refused key instead of asking for a password", async () => {
+  assert.match(await failure(connection("bash-user").replace(`${dir}/key`, `${dir}/other-key`)), /Permission denied/);
+});
+
+test("reports an unknown host instead of asking to confirm it", async () => {
+  assert.match(await failure(connection("bash-user").replace("known_hosts", "empty")), /Host key verification failed/);
+});
+
+test("reports a host that does not answer, with the timeout of the user", async () => {
+  const started = Date.now();
+  assert.match(await failure("user@192.0.2.1 -F /dev/null -o ConnectTimeout=1"), /timed out|unreachable/);
+  assert.ok(Date.now() - started < 5000);
+});

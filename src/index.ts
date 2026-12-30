@@ -640,7 +640,8 @@ async function main() {
   try {
     const { values } = parseArgs({
       options: {
-        'shell-type': { type: 'string', default: 'bash', short: 's' }
+        'shell-type': { type: 'string', default: 'bash', short: 's' },
+        'ssh': { type: 'string' }
       }
     });
 
@@ -648,6 +649,10 @@ async function main() {
     tmux.setShellConfig({
       type: values['shell-type'] as string
     });
+
+    if (values.ssh !== undefined) {
+      tmux.setSshConnection(values.ssh);
+    }
 
     // Start the MCP server
     const transport = new StdioServerTransport();

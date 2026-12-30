@@ -52,6 +52,12 @@ export function setShellConfig(config: { type: string }): void {
   }
 }
 
+let sshArgs: string[] | undefined;
+
+export function setSshConnection(connection: string): void {
+  sshArgs = connection.trim().split(/\s+/);
+}
+
 /**
  * Execute a tmux command and return the result.
  * Uses execFile to pass arguments directly without shell interpretation,
@@ -60,11 +66,23 @@ export function setShellConfig(config: { type: string }): void {
  */
 export async function executeTmux(args: string[]): Promise<string> {
   try {
-    const { stdout } = await execFile('tmux', ['-u', ...args.map(escapeTrailingSemicolon)]);
+    const tmuxArgs = ['-u', ...args.map(escapeTrailingSemicolon)];
+    const { stdout } = sshArgs
+      ? await execFile('ssh', [...sshArgs, ...sshDefaults, ['tmux', ...tmuxArgs.map(quoteForRemoteShell)].join(' ')])
+      : await execFile('tmux', tmuxArgs);
     return stdout.trim();
   } catch (error: any) {
     throw new Error(`Failed to execute tmux command: ${error.message}`);
   }
+}
+
+// Fail instead of waiting for a password or for a host that does not answer.
+// ssh uses the first value it finds, so the options of the user win.
+const sshDefaults = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10'];
+
+// ssh runs the command in the remote shell. Backslashes are quoted too, because fish reads them inside quotes.
+function quoteForRemoteShell(arg: string): string {
+  return `'${arg.replace(/['\\]/g, char => `'\\${char}'`)}'`;
 }
 
 // tmux reads a trailing `;` in an argument as a command separator

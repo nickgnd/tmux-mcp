@@ -15,6 +15,39 @@ const shells = {
   fish: "fish --no-config"
 };
 
+// Starts the MCP server and connects to it
+export async function connect(args, env = process.env) {
+  const client = new Client({ name: "test", version: "1.0.0" });
+  await client.connect(new StdioClientTransport({
+    command: process.execPath,
+    args: [serverPath, ...args],
+    env
+  }));
+
+  const call = async (name, args = {}) => {
+    const { content, isError } = await client.callTool({ name, arguments: args });
+    return { text: content[0].text, isError: Boolean(isError) };
+  };
+
+  return {
+    client, call,
+    json: async (name, args) => {
+      const { text } = await call(name, args);
+      return JSON.parse(text.slice(text.search(/[[{]/)));
+    },
+    execute: async (paneId, command) => {
+      const { text } = await call("execute-command", { paneId, command });
+      return text.match(/tmux:\/\/command\/(.+)\/result/)[1];
+    },
+    result: async commandId => (await call("get-command-result", { commandId })).text,
+    finished: commandId => waitFor(async () => {
+      const { text } = await call("get-command-result", { commandId });
+      const match = text.match(/^Status: (\w+)\nExit code: (\d+)\n[\s\S]*?--- Output ---\n([\s\S]*)$/);
+      return match && { status: match[1], exitCode: Number(match[2]), output: match[3] };
+    })
+  };
+}
+
 // Starts the MCP server against its own tmux server and shell history, so the real ones are never touched.
 export async function start(shell = "bash", extraEnv = {}) {
   const dir = mkdtempSync(join(tmpdir(), "tmux-mcp-"));
@@ -26,39 +59,16 @@ export async function start(shell = "bash", extraEnv = {}) {
   tmux("-f", "/dev/null", "new-session", "-d", "-s", "main", "-x", "120", "-y", "40", shells[shell]);
   tmux("set-option", "-g", "default-command", shells[shell]);
 
-  const client = new Client({ name: "test", version: "1.0.0" });
-  await client.connect(new StdioClientTransport({
-    command: process.execPath,
-    args: [serverPath, "--shell-type", shell],
-    env
-  }));
-
+  const server = await connect(["--shell-type", shell], env);
   const paneId = tmux("list-panes", "-t", "main", "-F", "#{pane_id}");
-  const call = async (name, args = {}) => {
-    const { content, isError } = await client.callTool({ name, arguments: args });
-    return { text: content[0].text, isError: Boolean(isError) };
-  };
   const screen = () => tmux("capture-pane", "-p", "-t", paneId);
   await waitFor(() => screen() !== "");
 
   return {
-    dir, tmux, client, paneId, call, screen,
-    json: async (name, args) => {
-      const { text } = await call(name, args);
-      return JSON.parse(text.slice(text.search(/[[{]/)));
-    },
-    execute: async command => {
-      const { text } = await call("execute-command", { paneId, command });
-      return text.match(/tmux:\/\/command\/(.+)\/result/)[1];
-    },
-    result: async commandId => (await call("get-command-result", { commandId })).text,
-    finished: commandId => waitFor(async () => {
-      const { text } = await call("get-command-result", { commandId });
-      const match = text.match(/^Status: (\w+)\nExit code: (\d+)\n[\s\S]*?--- Output ---\n([\s\S]*)$/);
-      return match && { status: match[1], exitCode: Number(match[2]), output: match[3] };
-    }),
+    ...server, dir, tmux, paneId, screen,
+    execute: command => server.execute(paneId, command),
     stop: async () => {
-      await client.close();
+      await server.client.close();
       tmux("kill-server");
       rmSync(dir, { recursive: true, force: true });
     }
