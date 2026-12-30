@@ -44,6 +44,23 @@ for (const shell of ["bash", "zsh", "fish"]) {
       assert.match(output, /^hello/);
     });
 
+    test("keeps the error message of an unknown command", async () => {
+      const { exitCode, output } = await t.finished(await t.execute("echo hi; nosuchcmd_x"));
+      assert.equal(exitCode, 127);
+      assert.match(output, /^hi\n[\s\S]*nosuchcmd_x/);
+    });
+
+    test("keeps earlier commands printed by history, and the results not read yet", async () => {
+      const first = await t.execute("echo AAA");
+      const { output } = await t.finished(await t.execute("history"));
+      assert.match(output, /echo AAA/);
+      assert.equal((await t.finished(first)).output, "AAA");
+    });
+
+    test("accepts a final newline", async () => {
+      assert.equal((await t.finished(await t.execute("echo a\n"))).output, "a");
+    });
+
     test("accepts a final semicolon", async () => {
       assert.equal((await t.finished(await t.execute("echo a;"))).output, "a");
       assert.equal((await t.finished(await t.execute("find /dev/null -exec echo {} \\;"))).output, "/dev/null");
