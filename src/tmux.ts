@@ -314,9 +314,9 @@ export async function executeCommand(paneId: string, command: string): Promise<s
   return execution.id;
 }
 
-// The typed start marker is followed by a quote, the printed one is not
+// The typed start marker is followed by a quote, the printed one is not. Without ^, a missing marker is slow to search.
 function afterStart(submission: number, content: string): string | undefined {
-  const start = content.match(new RegExp(`[\\s\\S]*${startMarker(submission)}(?!").*\\n`));
+  const start = content.match(new RegExp(`^[\\s\\S]*${startMarker(submission)}(?!").*\\n`));
   return start ? content.slice(start[0].length) : undefined;
 }
 
@@ -350,7 +350,7 @@ export async function checkCommandStatus(commandId: string): Promise<CommandExec
   }
 
   const beforeEnd = content.slice(0, end.index);
-  const output = afterStart(command.submission, beforeEnd) ?? `[Start of the output not captured]\n${beforeEnd}`;
+  const output = afterStart(command.submission, beforeEnd) ?? `[Start of the output not captured. The text below may include earlier content of the pane]\n${beforeEnd}`;
 
   command.exitCode = parseInt(end[1], 10);
   command.status = command.exitCode === 0 ? 'completed' : 'error';

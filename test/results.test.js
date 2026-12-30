@@ -142,7 +142,7 @@ for (const shell of ["bash", "zsh", "fish"]) {
     test("finishes when the output is longer than what is captured", async () => {
       const { status, output } = await t.finished(await t.execute("seq 1 1500"));
       assert.equal(status, "completed");
-      assert.match(output, /^\[Start of the output not captured\]\n/);
+      assert.match(output, /^\[Start of the output not captured\. The text below may include earlier content of the pane\]\n/);
       assert.match(output, /\n1500$/);
     });
   });
