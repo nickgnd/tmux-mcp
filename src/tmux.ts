@@ -488,6 +488,7 @@ export async function sendKeys(paneId: string, keys: string[]): Promise<void> {
     );
   }
 
+  // Use a separate tmux call per key. Apps like btop can ignore keys delivered in one read.
   for (const key of keys) {
     await executeTmux(['send-keys', '-t', paneId, key]);
   }
