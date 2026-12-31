@@ -261,9 +261,9 @@ function createServer() {
         keys: z.array(z.string()).min(1).describe("Keys to press, in order. Each is a single character (e.g. \"q\"), a named key (Up, Down, Left, Right, Enter, Escape, Space, Tab, BSpace, BTab, Delete, Insert, Home, End, PageUp, PageDown, F1-F12), or either of those with C- (ctrl), M- (alt) or S- (shift) modifiers, e.g. \"C-c\", \"M-x\", \"S-Up\".")
       })
     },
-    async ({ paneId, keys }) => {
+    async ({ paneId, keys }, ctx) => {
       try {
-        await tmux.sendKeys(paneId, keys);
+        await tmux.sendKeys(paneId, keys, ctx.mcpReq.signal);
         return reply(`Sent ${keys.length === 1 ? "key" : "keys"} to pane ${paneId}: ${keys.join(" ")}\n\nUse 'capture-pane' to see the result.`);
       } catch (error) {
         return failure(`Error sending keys: ${error instanceof Error ? error.message : error}`);
@@ -283,10 +283,10 @@ function createServer() {
         noEnter: z.boolean().optional().describe("Send keystrokes without pressing Enter. For TUI navigation in apps like btop, vim and less. Supports special keys (Up, Down, Escape, Tab, etc.), modifiers (C-c, M-x, S-Up) and text (sent one character at a time). Automatically applies rawMode. Long text can be slow over SSH, and typing may continue after a client timeout. Use capture-pane to verify the result before retrying.")
       })
     },
-    async ({ paneId, command, rawMode, noEnter }) => {
+    async ({ paneId, command, rawMode, noEnter }, ctx) => {
       try {
         if (rawMode || noEnter) {
-          await tmux.sendInput(paneId, command, noEnter);
+          await tmux.sendInput(paneId, command, noEnter, ctx.mcpReq.signal);
           const modeText = noEnter ? "Keys sent without Enter" : "Interactive command started (rawMode)";
           return reply(`${modeText}.\n\nStatus tracking is disabled.\nUse 'capture-pane' with paneId '${paneId}' to verify the command outcome.`);
         }
