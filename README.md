@@ -178,11 +178,14 @@ status check. Expiry never stops a command. Input sent with `rawMode` or `noEnte
 
 - `list-sessions` - List all active tmux sessions
 - `find-session` - Find a tmux session by name
+- `get-current-session` - Get the tmux session, window and pane where the server runs. The MCP client must pass it
+  `TMUX` and `TMUX_PANE`
 - `list-windows` - List windows in a tmux session
 - `list-panes` - List panes in a tmux window
 - `capture-pane` - Capture content from a tmux pane
 - `create-session` - Create a new tmux session
 - `create-window` - Create a new window in a tmux session
+- `rename-window` - Rename a tmux window
 - `split-pane` - Split a tmux pane horizontally or vertically with optional size
 - `kill-session` - Kill a tmux session by ID or exact name
 - `kill-window` - Kill a tmux window by ID, exact name or `session:window`
@@ -225,5 +228,5 @@ so `prod` could kill `production`. They accept only:
   the names has a colon, use the session ID, as in `$1:a:b`, or just the ID of the window.
 
 Names that look like an ID, such as `@1`, are not accepted, also in `session:window`: use the real ID. If more than one
-window matches, nothing is killed.
+window matches, nothing is killed. `rename-window` follows the same rules.
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, test } from "node:test";
-import { serverPath, start, waitFor } from "./helper.js";
+import { connect, serverPath, start, waitFor } from "./helper.js";
 
 let t;
 beforeEach(async () => { t = await start(); });
@@ -23,6 +23,56 @@ test("creates and kills a window", async () => {
   await t.call("kill-window", { windowId: window.id });
   const windows = await t.json("list-windows", { sessionId: "main" });
   assert.ok(!windows.some(w => w.id === window.id));
+});
+
+test("renames a window by ID or exact name", async () => {
+  const { id } = await t.json("create-window", { sessionId: "main", name: "logs" });
+  const name = () => t.tmux("display-message", "-p", "-t", id, "#{window_name}");
+  for (const newName of ["-x #{pane_id} it's a;", "a:b", "new"]) {
+    assert.equal((await t.call("rename-window", { windowId: id, name: newName })).isError, false);
+    assert.equal(name(), newName);
+  }
+  assert.equal((await t.call("rename-window", { windowId: "ne", name: "wrong" })).isError, true);
+  assert.equal((await t.call("rename-window", { windowId: "main:new", name: "web" })).isError, false);
+  assert.equal(name(), "web");
+});
+
+test("returns the session of the server, also after its window moved", async () => {
+  const { id } = await t.json("create-session", { name: "other" });
+  const env = { ...t.env, TMUX: t.tmux("display-message", "-p", "#{socket_path},#{pid},0"), TMUX_PANE: t.paneId };
+  const server = await connect([], env);
+  try {
+    const windowId = t.tmux("display-message", "-p", "-t", t.paneId, "#{window_id}");
+    assert.equal((await server.json("get-current-session")).name, "main");
+    t.tmux("move-window", "-s", windowId, "-t", "other:");
+    assert.deepEqual(await server.json("get-current-session"), {
+      id, name: "other", attached: false, windows: 2, windowId, paneId: t.paneId
+    });
+  } finally {
+    await server.client.close();
+  }
+});
+
+test("does not name a session when the server is not in one", async () => {
+  const closed = t.tmux("split-window", "-d", "-P", "-F", "#{pane_id}", "-t", t.paneId, "cat");
+  t.tmux("kill-pane", "-t", closed);
+  const [socket, pid] = t.tmux("display-message", "-p", "#{socket_path} #{pid}").split(" ");
+  const TMUX = `${socket},${pid},0`;
+  for (const [args, env] of [
+    [[], {}],
+    [[], { TMUX, TMUX_PANE: closed }],
+    // tmux was restarted, so the same ID is another pane
+    [[], { TMUX: `${socket},${pid - 1},0`, TMUX_PANE: t.paneId }],
+    // The session of this machine says nothing about the remote one
+    [["--ssh", "user@invalid"], { TMUX, TMUX_PANE: t.paneId }]
+  ]) {
+    const server = await connect(args, { ...t.env, ...env });
+    try {
+      assert.match((await server.call("get-current-session")).text, /^No current session/, JSON.stringify([args, env]));
+    } finally {
+      await server.client.close();
+    }
+  }
 });
 
 test("runs a command and reports its exit code", async () => {
