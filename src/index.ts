@@ -65,7 +65,7 @@ function createServer() {
   server.registerTool(
     "get-current-session",
     {
-      description: "Get the tmux session, window and pane where this MCP server runs, usually the same as yours. Use it to work next to the user, and to avoid closing your own window. A window can be in more than one session: this returns one of them, while the window and pane IDs are exact"
+      description: "Get the tmux session, window and pane where this MCP server runs, usually the same as yours. Use it to open things next to the user, and to avoid closing your own window. If the window is in several sessions, only one is returned."
     },
     async () => {
       try {
