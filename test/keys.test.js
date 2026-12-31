@@ -41,6 +41,20 @@ test("noEnter types text that starts with a dash", async () => {
   await waitFor(() => t.screen().endsWith("$ -t x;-"));
 });
 
+test("noEnter sends each character, or a named key, with its own tmux call", async () => {
+  const paneId = t.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "cat");
+  t.tmux("set-hook", "-g", "after-send-keys", "set-option -ga @calls x");
+  const calls = async command => {
+    t.tmux("set-option", "-g", "@calls", "");
+    await t.call("execute-command", { paneId, command, noEnter: true });
+    return t.tmux("show-options", "-gv", "@calls").length;
+  };
+  const text = "-N 3; é😀 ;";
+  assert.equal(await calls(text), [...text].length);
+  await waitFor(async () => (await t.call("capture-pane", { paneId })).text === text);
+  for (const key of ["C-u", "S-Up", "Escape"]) assert.equal(await calls(key), 1);
+});
+
 test("rawMode runs a command that ends with a semicolon", async () => {
   await t.call("execute-command", { paneId: t.paneId, command: "echo raw-$((40 + 2));", rawMode: true });
   await waitFor(() => t.screen().includes("raw-42"));

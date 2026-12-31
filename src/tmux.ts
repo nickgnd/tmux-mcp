@@ -306,9 +306,10 @@ export async function sendInput(paneId: string, input: string, noEnter?: boolean
     if (isTmuxKey(input)) {
       await executeTmux(['send-keys', '-t', paneId, input]);
     } else {
-      // For regular text, send each character individually to ensure proper processing
-      // This handles both single characters (like 'q', 'f') and strings (like 'beam')
-      await executeTmux(['send-keys', '-t', paneId, ...input]);
+      // Use a separate tmux call per character, as in sendKeys. Over SSH, each one is a round trip.
+      for (const char of input) {
+        await executeTmux(['send-keys', '-t', paneId, char]);
+      }
     }
   } else {
     await executeTmux(['send-keys', '-t', paneId, '--', input, 'Enter']);
