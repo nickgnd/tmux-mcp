@@ -280,7 +280,7 @@ function createServer() {
         paneId: z.string().describe("ID of the tmux pane"),
         command: z.string().describe("Command to execute"),
         rawMode: z.boolean().optional().describe("Execute command without wrapper markers for REPL/interactive compatibility. Disables get-command-result status tracking, so no Command ID is returned. Use capture-pane after execution to verify command outcome."),
-        noEnter: z.boolean().optional().describe("Send a key (Up, Escape, C-c, M-x, S-Up) or text without pressing Enter. Implies rawMode. Text goes one character at a time because apps like btop can ignore grouped input. Each character costs a round trip over SSH. A failure can leave partial input, and typing may continue after a client timeout. Check with capture-pane before retrying.")
+        noEnter: z.boolean().optional().describe("Send keystrokes without pressing Enter. For TUI navigation in apps like btop, vim and less. Supports special keys (Up, Down, Escape, Tab, etc.), modifiers (C-c, M-x, S-Up) and text (sent one character at a time). Automatically applies rawMode. Long text can be slow over SSH, and typing may continue after a client timeout. Use capture-pane to verify the result before retrying.")
       })
     },
     async ({ paneId, command, rawMode, noEnter }) => {
