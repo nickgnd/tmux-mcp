@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { connect, waitFor } from "../helper.js";
 
 const run = (command, ...args) => execFileSync(command, args, { encoding: "utf8", stdio: "pipe" }).trim();
@@ -162,6 +163,42 @@ test("returns the command ID when the connection freezes during a wait", async (
     assert.equal((await t.finished(text.match(/Command ID: (\S+)/)[1])).output, "started\ndone");
   } finally {
     await t.client.close();
+  }
+});
+
+async function connectToPane(context, name, options) {
+  const t = await connect(["--ssh", connection("bash-user", options)]);
+  context.after(() => t.client.close());
+  const session = await t.json("create-session", { name });
+  const [{ id: paneId }] = await t.json("list-panes", { windowId: session.id });
+  return () => t.call("execute-command-wait", { paneId, command: "echo hello", timeout: 10 });
+}
+
+test("a wait uses an SSH connection that is already open", async context => {
+  const options = `-o ControlPath=${dir}/open`;
+  const shared = connection("bash-user", options).split(" ");
+  execFileSync("ssh", [...shared, "-fNM"], { stdio: "ignore" });
+  try {
+    // A new connection would fail
+    const wait = await connectToPane(context, "open", `${options} -o ProxyCommand=false`);
+    assert.match((await wait()).text, /^Status: completed/);
+  } finally {
+    run("ssh", ...shared, "-O", "exit");
+  }
+});
+
+test("a wait does not own the SSH connection that others can share", async context => {
+  const wait = await connectToPane(context, "own", `-o ControlMaster=auto -o ControlPersist=no -o ControlPath=${dir}/own`);
+  const tmux = (...args) => promisify(execFile)("docker", ["exec", "-u", "bash-user", container, "timeout", "10", "tmux", ...args]);
+  await tmux("set-hook", "-t", "own", "after-capture-pane", "wait-for -S reading ; wait-for continue");
+  const result = wait();
+  try {
+    await tmux("wait-for", "reading");
+    assert.equal(existsSync(`${dir}/own`), false);
+  } finally {
+    await tmux("set-hook", "-u", "-t", "own", "after-capture-pane");
+    await tmux("wait-for", "-S", "continue");
+    assert.match((await result).text, /^Status: completed/);
   }
 });
 

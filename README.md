@@ -132,6 +132,9 @@ Host my-server
 
 Then use `--ssh=my-server`.
 
+**Warning:** Do not use `-M` with `--ssh`. It forces master mode, so a timeout or cancellation can disconnect other SSH
+sessions sharing the connection. Use `ControlMaster=auto` instead.
+
 **If the remote machine does not find `tmux`,** add its folder to the `PATH` in a file that the shell also reads for
 SSH commands: at the top of `~/.bashrc` for bash, `~/.zshenv` for zsh, `~/.config/fish/config.fish` for fish.
 
