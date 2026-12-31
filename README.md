@@ -197,5 +197,14 @@ arrive together. Fast typing can still lose some of them. Over SSH each characte
 A failure can leave partial input in the pane. A client timeout does not stop the server from typing. Wait for input to
 settle and check the pane with `capture-pane` before retrying.
 
-The kill tools do not guess the target. tmux also accepts the start of a name, patterns, window numbers and empty targets, so `prod` could kill `production`. If more than one window matches, nothing is killed: use the ID.
+The kill tools do not guess the target. tmux also accepts the start of a name, patterns, window numbers and empty targets,
+so `prod` could kill `production`. They accept only:
+
+- an ID as tmux writes it, like `$1`, `@1` or `%1`. `@01` is an error.
+- the exact name of a session or window.
+- `session:window` for a window, with the exact names or the session ID. The first colon separates the session. If one of
+  the names has a colon, use the session ID, as in `$1:a:b`, or just the ID of the window.
+
+Names that look like an ID, such as `@1`, are not accepted, also in `session:window`: use the real ID. If more than one
+window matches, nothing is killed.
 

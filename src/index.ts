@@ -194,9 +194,9 @@ function createServer() {
   server.registerTool(
     "kill-window",
     {
-      description: "Kill a tmux window by ID or exact name",
+      description: "Kill a tmux window by ID, exact name or session:window",
       inputSchema: z.object({
-        windowId: z.string().describe("ID (e.g. @1) or exact name of the tmux window to kill. If more than one window has the name, use the ID or 'session:window'")
+        windowId: z.string().describe("ID (e.g. @1), exact name or 'session:window' of the tmux window to kill. If a name has a colon, use the ID, or the session ID as in '$1:a:b'. If the target is not clear, nothing is killed")
       })
     },
     async ({ windowId }) => {

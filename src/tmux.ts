@@ -206,55 +206,84 @@ export async function createWindow(sessionId: string, name: string): Promise<Tmu
 }
 
 // tmux also accepts the start of a name, patterns, symbols and empty targets, some of them even after =.
-// Only its IDs are always exact, so names are compared here.
-async function findId(type: 'session' | 'window', target: string): Promise<string> {
-  // tmux allows empty names
-  if (!target) throw new Error(`The ${type} to kill is empty`);
+// Only its IDs are always exact, so names are compared here and tmux gets an ID.
+const idPrefix = { session: '$', window: '@', pane: '%' };
 
-  const isSession = type === 'session';
-  if ((isSession ? /^\$\d+$/ : /^@\d+$/).test(target)) return target;
+// tmux reads @01 as @1, so only IDs as tmux writes them are accepted, and nothing that looks like an ID is a name
+const looksLikeId = (target: string) => /^[$@%]\d+$/.test(target);
 
-  // Names can have colons. The ID at the end keeps the spaces of the name before it.
+function isId(type: keyof typeof idPrefix, target: string): boolean {
+  if (!looksLikeId(target)) return false;
+  if (target[0] !== idPrefix[type] || /^.0\d/.test(target)) throw new Error(`"${target}" is not a ${type} ID`);
+  return true;
+}
+
+async function findSessionId(target: string): Promise<string> {
+  if (!target) throw new Error('The session to kill is empty');
+  if (isId('session', target)) return target;
+
+  // The ID at the end keeps the spaces of the name before it
+  const output = await executeTmux(['list-sessions', '-F', '#{session_id}\t#{session_name}\t#{session_id}']);
+  const session = output.split('\n').map(line => line.split('\t')).find(([, name]) => name === target);
+  if (!session) throw new Error(`No session has the exact name "${target}"`);
+  return session[0];
+}
+
+async function findWindowId(target: string): Promise<string> {
+  if (isId('window', target)) return target;
+
+  // The first colon separates the session. Both names can have colons, so with more than one only a session ID is clear.
+  const colon = target.indexOf(':');
+  const session = target.slice(0, Math.max(colon, 0));
+  const name = target.slice(colon + 1);
+  if (!name || colon === 0) throw new Error(`"${target}" has an empty name`);
+  const isSessionId = isId('session', session);
+  if (looksLikeId(name)) throw new Error(`"${name}" is not a window name. Use the ID of the window alone`);
+  if (name.includes(':') && !isSessionId) throw new Error(`"${target}" is not clear. Use the ID of the window, or of the session before the first colon`);
+
   const output = await executeTmux(['list-windows', '-a', '-F', '#{session_id}\t#{session_name}\t#{window_name}\t#{window_id}']);
 
   // A window can be in more than one session
-  const ids = new Set<string>();
+  const matches = new Set<string>();
+  // Windows with the whole target as their name: never the match, but a conflict
+  const literalMatches = new Set<string>();
   for (const line of output.split('\n')) {
-    const fields = line.split('\t');
-    // Old versions of tmux allow tabs in names: those need an ID
-    if (fields.length !== 4) continue;
-    const [sessionId, session, window, windowId] = fields;
-    if (isSession) {
-      if (session === target) ids.add(sessionId);
-    } else if (window && [window, `${sessionId}:${window}`, session && `${session}:${window}`].includes(target)) {
-      ids.add(windowId);
-    }
+    const [sessionId, sessionName, ...rest] = line.split('\t');
+    const windowId = rest.pop() ?? '';
+    // Old versions of tmux allow tabs in the names of windows
+    const window = rest.join('\t');
+    if (!/^@\d+$/.test(windowId)) continue;
+
+    if (window === target) literalMatches.add(windowId);
+    if (window === name && (colon < 0 || session === (isSessionId ? sessionId : sessionName))) matches.add(windowId);
   }
 
-  if (ids.size === 0) throw new Error(`No ${type} has the ID or the exact name "${target}"`);
-  if (ids.size > 1) throw new Error(`More than one ${type} is called "${target}". Use an ID: ${[...ids].join(', ')}`);
-  return [...ids][0];
+  if (matches.size === 0) throw new Error(`No window matches "${target}". Use its ID, its exact name or session:window`);
+
+  const ids = [...new Set([...matches, ...literalMatches])];
+  if (ids.length > 1) throw new Error(`More than one window matches "${target}". Use an ID: ${ids.join(', ')}`);
+  return ids[0];
 }
 
 /**
  * Kill a tmux session by ID or exact name
  */
 export async function killSession(session: string): Promise<void> {
-  await executeTmux(['kill-session', '-t', await findId('session', session)]);
+  await executeTmux(['kill-session', '-t', await findSessionId(session)]);
 }
 
 /**
- * Kill a tmux window by ID or exact name
+ * Kill a tmux window by ID, exact name or session:window
  */
 export async function killWindow(window: string): Promise<void> {
-  await executeTmux(['kill-window', '-t', await findId('window', window)]);
+  await executeTmux(['kill-window', '-t', await findWindowId(window)]);
 }
 
 /**
  * Kill a tmux pane by ID
  */
 export async function killPane(paneId: string): Promise<void> {
-  if (!/^%\d+$/.test(paneId)) throw new Error(`"${paneId}" is not a pane ID, for example %1`);
+  if (!isId('pane', paneId)) throw new Error(`"${paneId}" is not a pane ID, for example %1`);
   await executeTmux(['kill-pane', '-t', paneId]);
 }
 
