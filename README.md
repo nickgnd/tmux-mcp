@@ -178,8 +178,8 @@ status check. Expiry never stops a command. Input sent with `rawMode` or `noEnte
 
 - `list-sessions` - List all active tmux sessions
 - `find-session` - Find a tmux session by name
-- `get-current-session` - Get the tmux session, window and pane where the server runs. The MCP client must pass it
-  `TMUX` and `TMUX_PANE`
+- `get-current-session` - Get the tmux session, window and pane where the server runs. It has an answer only when your MCP
+  client runs inside tmux and passes `TMUX` and `TMUX_PANE` to the server, as Claude Code does
 - `list-windows` - List windows in a tmux session
 - `list-panes` - List panes in a tmux window
 - `capture-pane` - Capture content from a tmux pane
