@@ -201,6 +201,10 @@ For both `noEnter` and `send-keys`, the server stops sending keys when it receiv
 A key already sent may still arrive. If the client just stops waiting, typing can continue. A failure or cancellation can
 leave partial input in the pane. Check `capture-pane` before retrying.
 
+While a call is typing in a pane, other calls that write to the same pane fail without sending anything, also when they are
+sent together: send them one after the other. Only the typing blocks, not waiting for a result. This covers calls to one
+server that use the pane ID, not other servers, names used instead of the ID, or what you type yourself.
+
 The kill tools do not guess the target. tmux also accepts the start of a name, patterns, window numbers and empty targets,
 so `prod` could kill `production`. They accept only:
 

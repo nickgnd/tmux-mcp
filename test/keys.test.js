@@ -57,26 +57,71 @@ test("noEnter sends each character, or a named key, with its own tmux call", asy
   for (const key of ["C-u", "S-Up", "Escape"]) assert.equal(await calls(key), 1);
 });
 
+// tmux types the first key of the call, then holds it while the checks run
+async function holdFirstKey(call, checks) {
+  t.tmux("set-hook", "-t", "main", "after-send-keys", "wait-for -S typed ; wait-for continue");
+  const result = call();
+  try {
+    await promisify(execFile)("tmux", ["wait-for", "typed"], { env: t.env, timeout: 8000 });
+    t.tmux("set-hook", "-u", "-t", "main", "after-send-keys");
+    await checks();
+  } finally {
+    t.tmux("wait-for", "-S", "continue");
+    await result;
+  }
+  return result;
+}
+
+test("does not write to a pane while another call is typing in it", async () => {
+  const paneId = t.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "cat");
+  const other = t.tmux("new-session", "-d", "-P", "-F", "#{pane_id}", "-s", "other", "cat");
+  const screen = id => t.tmux("capture-pane", "-p", "-t", id).trim();
+  const result = await holdFirstKey(() => t.call("execute-command", { paneId, command: "abc", noEnter: true }), async () => {
+    for (const [name, args] of [
+      ["send-keys", { keys: ["Enter"] }],
+      ["send-keys", { keys: ["Enter"], paneId: paneId.replace("%", "%00") }],
+      ["execute-command", { command: "x", noEnter: true }],
+      ["execute-command", { command: "x", rawMode: true }],
+      ["execute-command", { command: "x" }],
+      ["execute-command-wait", { command: "x", timeout: 1 }]
+    ]) {
+      const { text, isError } = await t.call(name, { paneId, ...args });
+      assert.equal(isError, true, `${name} ${JSON.stringify(args)}`);
+      assert.match(text, /NOT sent/);
+    }
+    assert.equal((await t.call("capture-pane", { paneId })).text, "a");
+    assert.equal((await t.call("send-keys", { paneId: other, keys: ["y"] })).isError, false);
+    await waitFor(() => screen(other) === "y");
+  });
+
+  assert.equal(result.isError, false);
+  assert.equal((await t.call("send-keys", { paneId, keys: ["d"] })).isError, false);
+  await waitFor(() => screen(paneId) === "abcd");
+});
+
+test("can write to a pane again after a failure", async () => {
+  for (let i = 0; i < 2; i++) {
+    assert.match((await t.call("send-keys", { paneId: "%999", keys: ["a"] })).text, /can't find pane/);
+  }
+});
+
 for (const [name, args] of [
   ["execute-command", { command: "abc", noEnter: true }],
   ["send-keys", { keys: ["a", "b", "c"] }]
 ]) {
   test(`${name} sends no more keys after the call is cancelled`, async () => {
     const paneId = t.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "cat");
-    // tmux types the first key, then holds its call
-    t.tmux("set-hook", "-g", "after-send-keys", "wait-for -S typed ; wait-for continue");
     const controller = new AbortController();
-    const result = t.client.callTool({ name, arguments: { paneId, ...args } }, { signal: controller.signal }).catch(() => {});
-    await promisify(execFile)("tmux", ["wait-for", "typed"], { env: t.env, timeout: 8000 });
-
-    controller.abort();
-    await result;
-    // The server answers this after it has read the cancellation
-    await t.call("list-sessions");
-    t.tmux("set-hook", "-gu", "after-send-keys");
-    t.tmux("wait-for", "-S", "continue");
-
-    await t.call("send-keys", { paneId, keys: ["Z"] });
+    const sendZ = () => t.call("send-keys", { paneId, keys: ["Z"] });
+    await holdFirstKey(
+      () => t.client.callTool({ name, arguments: { paneId, ...args } }, { signal: controller.signal }).catch(() => {}),
+      async () => {
+        controller.abort();
+        // The server answers this after it has read the cancellation
+        assert.match((await sendZ()).text, /NOT sent/);
+      }
+    );
+    await waitFor(async () => !(await sendZ()).isError);
     // When the server has stopped, nothing else can be typed
     await t.client.close();
     assert.equal(t.tmux("capture-pane", "-p", "-t", paneId).trim(), "aZ");
