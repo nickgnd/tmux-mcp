@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { promisify } from "node:util";
 import { connect, start, waitFor } from "./helper.js";
 
 const line = "跨团队 → \"it's `SELECT 1`\" 'open $HOME $(date) \\n ✅\n";
@@ -67,6 +69,67 @@ describe("stdin", () => {
   test("works with execute-command", async () => {
     const { text } = await t.call("execute-command", { paneId: t.paneId, command: "cat", stdin: "hello" });
     assert.equal((await t.finished(text.match(/Command ID (\S+),/)[1])).output, "hello");
+  });
+
+  // tmux receives the text, then holds its call while the checks run. No other text can be loaded in the meantime.
+  async function holdUpload(call, checks) {
+    t.tmux("set-option", "-g", "@extra-loads", "");
+    t.tmux("set-hook", "-g", "after-load-buffer", "wait-for -S loaded ; wait-for continue");
+    const result = call();
+    try {
+      await promisify(execFile)("tmux", ["wait-for", "loaded"], { env: t.env, timeout: 8000 });
+      t.tmux("set-hook", "-g", "after-load-buffer", "set-option -ga @extra-loads x");
+      await checks();
+      assert.equal(t.tmux("show-options", "-gqv", "@extra-loads"), "");
+    } finally {
+      t.tmux("set-hook", "-gu", "after-load-buffer");
+      t.tmux("wait-for", "-S", "continue");
+      await result;
+    }
+    return result;
+  }
+
+  for (const tool of ["execute-command", "execute-command-wait"]) {
+    test(`${tool} reserves the pane before its text is loaded`, async () => {
+      const { id: paneId } = await t.json("split-pane", { paneId: t.paneId });
+      const commands = async () => (await t.client.listResources()).resources.filter(({ uri }) => uri.startsWith("tmux://command/")).length;
+      const before = await commands();
+      const { text } = await holdUpload(() => t.call(tool, { paneId, command: "wc -c", stdin: "hello" }), async () => {
+        for (const [name, args] of [
+          ["execute-command", { command: "echo unintended", noEnter: true }],
+          ["send-keys", { keys: ["x"] }],
+          ["execute-command", { command: "echo unintended", rawMode: true }],
+          ["execute-command", { command: "echo unintended" }],
+          ["execute-command-wait", { command: "cat", stdin: "unintended", timeout: 1 }]
+        ]) {
+          const refused = await t.call(name, { paneId, ...args });
+          assert.equal(refused.isError, true, JSON.stringify(args));
+          assert.match(refused.text, /NOT sent/);
+        }
+        assert.equal(await commands(), before);
+        assert.equal((await t.call("execute-command-wait", { paneId: t.paneId, command: "true" })).isError, false);
+      });
+      const output = tool === "execute-command" ? (await t.finished(text.match(/Command ID (\S+),/)[1])).output : text.split("--- Output ---\n")[1];
+      assert.equal(output.trim(), "5");
+      assert.doesNotMatch(t.tmux("capture-pane", "-p", "-t", paneId), /unintended/);
+      assert.equal(t.tmux("list-buffers"), "");
+    });
+  }
+
+  test("frees the pane after a cancelled upload", async () => {
+    const { id: paneId } = await t.json("split-pane", { paneId: t.paneId });
+    const controller = new AbortController();
+    const send = () => t.call("send-keys", { paneId, keys: ["C-u"] });
+    await holdUpload(
+      () => t.client.callTool({ name: "execute-command", arguments: { paneId, command: "echo cancelled", stdin: "hello" } }, { signal: controller.signal }).catch(() => {}),
+      async () => {
+        controller.abort();
+        assert.match((await send()).text, /NOT sent/);
+      }
+    );
+    await waitFor(async () => !(await send()).isError);
+    assert.equal(t.tmux("list-buffers"), "");
+    assert.doesNotMatch(t.tmux("capture-pane", "-p", "-t", paneId), /cancelled/);
   });
 
   test("is refused with rawMode and noEnter", async () => {

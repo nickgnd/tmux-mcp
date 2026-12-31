@@ -205,6 +205,10 @@ session or a container, the command does not run: its exit code is 1, or 127 whe
 can stay in tmux then, when the command never starts, for example after `C-c`, or when the text arrives too late: see
 `tmux list-buffers`.
 
+**Privacy:** Programs with access to the same tmux server can read the buffer. On tmux 3.3a, pasting in any pane can
+paste the pending `stdin` text instead of your last copy. If the command never starts, find the buffer with
+`tmux list-buffers` and remove it with `tmux delete-buffer -b <name>`.
+
 With `noEnter`, `execute-command` sends text one character at a time, because apps like btop can ignore characters that
 arrive together. Fast typing can still lose some of them. Over SSH each character is a round trip, so long text is slow.
 For both `noEnter` and `send-keys`, the server stops sending keys when it receives a cancellation or detects a disconnect.
@@ -214,10 +218,10 @@ next command: clear it with `C-u` first.
 
 In a pane in copy mode, for example because you scrolled up, the first keys go to copy mode and not to the program.
 
-While a call is typing in a pane, other calls that write to the same pane fail without sending anything, also when they are
-sent together: send them one after the other. Only the typing blocks, not waiting for a result. If tmux or SSH does not
-answer for 30 seconds, the call fails and the pane is free again, but its input may still arrive later. This covers calls
-to one server that use the pane ID, not other servers, names used instead of the ID, or what you type yourself.
+Send writes to the same pane one at a time. While the server loads `stdin` or sends keys, it rejects other writes to
+that pane without sending them. Waiting for a result does not block input. Each write fails if tmux or SSH does not
+answer for 30 seconds, but its input may still arrive later. This covers calls to one server that use the pane ID, not
+other servers, names used instead of the ID, or what you type yourself.
 
 The kill tools do not guess the target. tmux also accepts the start of a name, patterns, window numbers and empty targets,
 so `prod` could kill `production`. They accept only:
