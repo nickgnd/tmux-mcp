@@ -331,17 +331,36 @@ const endMarker = (submission: number) => `TMUX_MCP_DONE_${markerPrefix}_${submi
 // Commands sent while another one is running are printed by the terminal inside its output
 const typedCommands = new RegExp(` ?echo "TMUX_MCP_START_${markerPrefix}_(\\d+)_"; [\\s\\S]*?; echo "TMUX_MCP_DONE_${markerPrefix}_\\d+_\\$(\\?|status)\\."\\n?`, 'g');
 
+const busyPanes = new Set<string>();
+
+// Two calls that write to the same pane at once would mix their keys, and an Enter could run half a line
+async function writeToPane(paneId: string, write: () => Promise<void>): Promise<void> {
+  // tmux reads %01 as %1
+  const key = paneId.replace(/^%0+(?=\d)/, '%');
+  if (busyPanes.has(key)) {
+    throw new Error(`Another call is still typing in pane ${paneId}, so this input was NOT sent. Check the pane before retrying`);
+  }
+  busyPanes.add(key);
+  try {
+    await write();
+  } finally {
+    busyPanes.delete(key);
+  }
+}
+
 // Send input to a tmux pane, without tracking it
 export async function sendInput(paneId: string, input: string, noEnter?: boolean, signal?: AbortSignal): Promise<void> {
-  if (noEnter) {
-    // Use a separate tmux call per character, as in sendKeys. Over SSH, each one is a round trip.
-    for (const key of isTmuxKey(input) ? [input] : input) {
-      signal?.throwIfAborted();
-      await executeTmux(['send-keys', '-t', paneId, key]);
+  await writeToPane(paneId, async () => {
+    if (noEnter) {
+      // Use a separate tmux call per character, as in sendKeys. Over SSH, each one is a round trip.
+      for (const key of isTmuxKey(input) ? [input] : input) {
+        signal?.throwIfAborted();
+        await executeTmux(['send-keys', '-t', paneId, key]);
+      }
+    } else {
+      await executeTmux(['send-keys', '-t', paneId, '--', input, 'Enter']);
     }
-  } else {
-    await executeTmux(['send-keys', '-t', paneId, '--', input, 'Enter']);
-  }
+  });
 }
 
 // Execute a command in a tmux pane and track its execution
@@ -517,10 +536,12 @@ export async function sendKeys(paneId: string, keys: string[], signal: AbortSign
     );
   }
 
-  // Use a separate tmux call per key. Apps like btop can ignore keys delivered in one read.
-  for (const key of keys) {
-    // Stops between keys, never during one: a stopped call may already have typed its key
-    signal.throwIfAborted();
-    await executeTmux(['send-keys', '-t', paneId, key]);
-  }
+  await writeToPane(paneId, async () => {
+    // Use a separate tmux call per key. Apps like btop can ignore keys delivered in one read.
+    for (const key of keys) {
+      // Stops between keys, never during one: a stopped call may already have typed its key
+      signal.throwIfAborted();
+      await executeTmux(['send-keys', '-t', paneId, key]);
+    }
+  });
 }
