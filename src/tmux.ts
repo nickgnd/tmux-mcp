@@ -74,7 +74,7 @@ export async function executeTmux(args: string[], signal?: AbortSignal): Promise
     // The space at the start of a pane is part of its content
     return args[0] === 'capture-pane' ? stdout.trimEnd() : stdout.trim();
   } catch (error: any) {
-    throw new Error(`Failed to execute tmux command: ${error.stderr || error.message}`);
+    throw new Error(`Failed to execute tmux command: ${error.stderr || error.message}`, { cause: error });
   }
 }
 
@@ -348,6 +348,24 @@ async function writeToPane(paneId: string, write: () => Promise<void>): Promise<
   }
 }
 
+const maybeSent = 'The input may have been sent anyway. Check the pane before retrying';
+
+// One tmux call that types in a pane. After 30 seconds it frees the pane, without stopping ssh: other sessions may share it.
+async function typeInPane(paneId: string, ...keys: string[]): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`tmux did not answer in 30 seconds. ${maybeSent}`)), 30 * 1000);
+  });
+  try {
+    await Promise.race([executeTmux(['send-keys', '-t', paneId, ...keys]), limit]);
+  } catch (error: any) {
+    // ssh ends with 255 when the connection fails, before or after the input arrived
+    throw error.cause?.code === 255 ? new Error(`${error.message.trim()}\n${maybeSent}`) : error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Send input to a tmux pane, without tracking it
 export async function sendInput(paneId: string, input: string, noEnter?: boolean, signal?: AbortSignal): Promise<void> {
   await writeToPane(paneId, async () => {
@@ -355,10 +373,10 @@ export async function sendInput(paneId: string, input: string, noEnter?: boolean
       // Use a separate tmux call per character, as in sendKeys. Over SSH, each one is a round trip.
       for (const key of isTmuxKey(input) ? [input] : input) {
         signal?.throwIfAborted();
-        await executeTmux(['send-keys', '-t', paneId, key]);
+        await typeInPane(paneId, key);
       }
     } else {
-      await executeTmux(['send-keys', '-t', paneId, '--', input, 'Enter']);
+      await typeInPane(paneId, '--', input, 'Enter');
     }
   });
 }
@@ -541,7 +559,7 @@ export async function sendKeys(paneId: string, keys: string[], signal: AbortSign
     for (const key of keys) {
       // Stops between keys, never during one: a stopped call may already have typed its key
       signal.throwIfAborted();
-      await executeTmux(['send-keys', '-t', paneId, key]);
+      await typeInPane(paneId, key);
     }
   });
 }

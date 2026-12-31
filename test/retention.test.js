@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
+import { promisify } from "node:util";
 import * as tmux from "../build/tmux.js";
 import { start, waitFor } from "./helper.js";
 
@@ -89,6 +91,23 @@ describe("with a controlled clock", () => {
     context.mock.timers.tick(hour);
     assert.equal(await tmux.checkCommandStatus(second), null);
     assert.equal((await finished(first)).result, "A\nAA");
+  });
+
+  test("frees a pane when tmux does not answer for 30 seconds", async context => {
+    const { signal } = new AbortController();
+    t.tmux("set-hook", "-t", "main", "after-send-keys", "wait-for -S typed ; wait-for continue");
+    let message;
+    tmux.sendKeys(t.paneId, ["a", "b"], signal).catch(error => { message = error.message; });
+    await promisify(execFile)("tmux", ["wait-for", "typed"], { env: t.env, timeout: 8000 });
+    t.tmux("set-hook", "-u", "-t", "main", "after-send-keys");
+
+    context.mock.timers.tick(29 * 1000);
+    await assert.rejects(tmux.sendKeys(t.paneId, ["c"], signal), /NOT sent/);
+    context.mock.timers.tick(1000);
+    await waitFor(() => message);
+    assert.match(message, /may have been sent/);
+    await tmux.sendKeys(t.paneId, ["c"], signal);
+    await waitFor(() => t.screen().endsWith("ac"));
   });
 
   test("a slow check does not replace a result", async () => {
