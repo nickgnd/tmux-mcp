@@ -363,7 +363,7 @@ const typedCommands = new RegExp(` ?echo "TMUX_MCP_START_${markerPrefix}_(\\d+)_
 const busyPanes = new Set<string>();
 
 // Two calls that write to the same pane at once would mix their keys, and an Enter could run half a line
-async function writeToPane(paneId: string, write: () => Promise<void>): Promise<void> {
+async function writeToPane<T>(paneId: string, write: () => Promise<T>): Promise<T> {
   // tmux reads %01 as %1
   const key = paneId.replace(/^%0+(?=\d)/, '%');
   if (busyPanes.has(key)) {
@@ -371,7 +371,7 @@ async function writeToPane(paneId: string, write: () => Promise<void>): Promise<
   }
   busyPanes.add(key);
   try {
-    await write();
+    return await write();
   } finally {
     busyPanes.delete(key);
   }
@@ -412,6 +412,11 @@ export async function sendInput(paneId: string, input: string, noEnter?: boolean
 
 // Execute a command in a tmux pane and track its execution
 export async function executeCommand(paneId: string, command: string, signal: AbortSignal, stdin?: string): Promise<string> {
+  // Loading stdin is part of the write: keys typed in the meantime would run together with the command
+  return writeToPane(paneId, () => submitCommand(paneId, command, signal, stdin));
+}
+
+async function submitCommand(paneId: string, command: string, signal: AbortSignal, stdin?: string): Promise<string> {
   if (stdin === undefined) return sendCommand(paneId, command);
 
   // A tmux buffer takes a long text to the command, also on a remote machine
@@ -460,7 +465,7 @@ async function sendCommand(paneId: string, command: string, input = ''): Promise
   expireIn(execution, pendingLifetimeMs);
 
   try {
-    await sendInput(paneId, fullCommand);
+    await typeInPane(paneId, '--', fullCommand, 'Enter');
   } catch (error) {
     clearTimeout(execution.expiry);
     activeCommands.delete(execution.id);
