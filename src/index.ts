@@ -23,7 +23,7 @@ function formatResult(command: tmux.CommandExecution): string {
 function createServer() {
   const server = new McpServer({
     name: "tmux-mcp",
-    version: "0.5.0"
+    version: "0.6.0"
   });
 
   // List all tmux sessions - Tool
