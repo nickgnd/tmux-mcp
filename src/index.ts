@@ -61,6 +61,22 @@ function createServer() {
     }
   );
 
+  // Get current session - Tool
+  server.registerTool(
+    "get-current-session",
+    {
+      description: "Get the tmux session, window and pane where this MCP server runs, usually the same as yours. Use it to work next to the user, and to avoid closing your own window. A window can be in more than one session: this returns one of them, while the window and pane IDs are exact"
+    },
+    async () => {
+      try {
+        const session = await tmux.getCurrentSession();
+        return reply(session ? JSON.stringify(session, null, 2) : "No current session: the server does not run inside tmux or uses a remote machine, or the MCP client did not pass TMUX and TMUX_PANE to it");
+      } catch (error) {
+        return failure(`Error getting the current session: ${error}`);
+      }
+    }
+  );
+
   // List windows in a session - Tool
   server.registerTool(
     "list-windows",
@@ -167,6 +183,26 @@ function createServer() {
           : `Failed to create window: ${name}`);
       } catch (error) {
         return failure(`Error creating window: ${error}`);
+      }
+    }
+  );
+
+  // Rename window - Tool
+  server.registerTool(
+    "rename-window",
+    {
+      description: "Rename a tmux window",
+      inputSchema: z.object({
+        windowId: z.string().describe("ID (e.g. @1), exact name or 'session:window' of the tmux window to rename"),
+        name: z.string().min(1).describe("New name for the window")
+      })
+    },
+    async ({ windowId, name }) => {
+      try {
+        await tmux.renameWindow(windowId, name);
+        return reply(`Window ${windowId} has been renamed`);
+      } catch (error) {
+        return failure(`Error renaming window: ${error}`);
       }
     }
   );

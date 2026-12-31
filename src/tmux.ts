@@ -132,6 +132,22 @@ export async function findSessionByName(name: string): Promise<TmuxSession | nul
 }
 
 /**
+ * Get the session, window and pane where this server runs, or null outside tmux.
+ * TMUX has a session ID too, but it stays the same when the window moves to another session.
+ */
+export async function getCurrentSession(): Promise<(TmuxSession & { windowId: string; paneId: string }) | null> {
+  const { TMUX, TMUX_PANE: paneId } = process.env;
+  if (!TMUX || !paneId || sshArgs) return null;
+
+  const format = "#{session_id}\t#{?session_attached,1,0}\t#{session_windows}\t#{session_name}\t#{pid}\t#{window_id}";
+  const output = await executeTmux(['display-message', '-p', '-t', paneId, format]);
+  const [id, attached, windows, name, pid, windowId] = output.split('\t');
+  // The pane can be closed, or belong to a newer tmux server: TMUX is "socket,pid,session"
+  if (!windowId || pid !== TMUX.split(',').at(-2)) return null;
+  return { id, name, attached: attached === '1', windows: parseInt(windows, 10), windowId, paneId };
+}
+
+/**
  * List windows in a session
  */
 export async function listWindows(sessionId: string): Promise<TmuxWindow[]> {
@@ -271,6 +287,13 @@ async function findWindowId(target: string): Promise<string> {
   const ids = [...new Set([...matches, ...literalMatches])];
   if (ids.length > 1) throw new Error(`More than one window matches "${target}". Use an ID: ${ids.join(', ')}`);
   return ids[0];
+}
+
+/**
+ * Rename a tmux window by ID, exact name or session:window
+ */
+export async function renameWindow(window: string, name: string): Promise<void> {
+  await executeTmux(['rename-window', '-t', await findWindowId(window), '--', escapeFormat(name)]);
 }
 
 /**
