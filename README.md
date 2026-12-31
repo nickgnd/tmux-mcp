@@ -192,8 +192,8 @@ status check. Expiry never stops a command. Input sent with `rawMode` or `noEnte
 - `execute-command-wait` - Execute a command and wait for its result in a single call
 - `get-command-result` - Get the result of an executed command
 
-`capture-pane` returns the visible pane plus the `lines` of history above it. `lines` must be a whole number from 1 to
-2147483648: other values return an error. If it is empty or missing, the default is 200.
+`capture-pane` returns the visible pane plus the `lines` of history above it. `lines` must be a whole number from 0, for
+only the visible pane, to 2147483648: other values return an error. If it is empty or missing, the default is 200.
 
 With `noEnter`, `execute-command` sends text one character at a time, because apps like btop can ignore characters that
 arrive together. Fast typing can still lose some of them. Over SSH each character is a round trip, so long text is slow.

@@ -106,7 +106,7 @@ function createServer() {
       description: "Capture content from a tmux pane with configurable lines count and optional color preservation",
       inputSchema: z.object({
         paneId: z.string().describe("ID of the tmux pane"),
-        lines: z.string().optional().describe("Lines of history to capture, in addition to the visible pane: a whole number from 1 to 2147483648. Default: 200"),
+        lines: z.string().optional().describe("Lines of history to capture, in addition to the visible pane: a whole number from 0 to 2147483648. Default: 200"),
         colors: z.boolean().optional().describe("Include color/escape sequences for text and background attributes in output")
       })
     },
@@ -116,8 +116,8 @@ function createServer() {
         if (lines) {
           linesCount = Number(lines);
           // tmux ignores bigger numbers
-          const isValid = /^\d+$/.test(lines) && linesCount >= 1 && linesCount <= 2 ** 31;
-          if (!isValid) throw new Error(`lines must be a whole number from 1 to ${2 ** 31}, not "${lines}"`);
+          const isValid = /^\d+$/.test(lines) && linesCount <= 2 ** 31;
+          if (!isValid) throw new Error(`lines must be a whole number from 0 to ${2 ** 31}, not "${lines}"`);
         }
         const includeColors = colors || false;
         const content = await tmux.capturePaneContent(paneId, linesCount, includeColors);
