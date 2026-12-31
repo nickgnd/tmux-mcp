@@ -79,6 +79,10 @@ for (const shell of ["bash", "zsh", "fish"]) {
       assert.equal((await t.call("kill-session", { sessionId: "production" })).isError, false);
 
       const byId = await t.json("create-session", { name: "production" });
+      await t.call("create-window", { sessionId: byId.id, name: "main:api" });
+      assert.equal((await t.call("kill-window", { windowId: "main:api" })).isError, true);
+      assert.equal((await t.call("kill-window", { windowId: `${byId.id}:main:api` })).isError, false);
+      assert.equal((await t.json("list-windows", { sessionId: byId.id })).length, 1);
       assert.equal((await t.call("kill-session", { sessionId: byId.id })).isError, false);
       assert.match((await t.call("find-session", { name: "production" })).text, /Session not found/);
     });
