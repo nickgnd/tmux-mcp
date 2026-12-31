@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { beforeEach, test } from "node:test";
 import { start } from "./helper.js";
 
 let t;
-beforeEach(async () => {
+beforeEach(async context => {
   t = await start();
+  // Node 20 does not run afterEach for a skipped test
+  context.after(() => t.stop());
   // A window with a name is not renamed by tmux during the test
   t.tmux("rename-window", "-t", "main", "shell");
   t.tmux("new-session", "-d", "-s", "production", "-n", "web");
   t.tmux("new-session", "-d", "-s", "other", "-n", "web");
   for (const name of ["logs", "a:b", "!"]) t.tmux("new-window", "-d", "-t", "other", "-n", name);
 });
-afterEach(() => t.stop());
 
 const windows = () => t.tmux("list-windows", "-a", "-F", "#{session_name}:#{window_name}").split("\n");
 const id = (target, format) => t.tmux("display-message", "-p", "-t", target, format);
