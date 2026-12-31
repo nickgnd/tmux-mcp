@@ -195,6 +195,13 @@ status check. Expiry never stops a command. Input sent with `rawMode` or `noEnte
 `capture-pane` returns the visible pane plus the `lines` of history above it. `lines` must be a whole number from 0, for
 only the visible pane, to 2147483648: other values return an error. If it is empty or missing, the default is 200.
 
+With `stdin`, `execute-command` and `execute-command-wait` pass a long text to the command without typing it, for example a
+prompt for `claude -p`. The text can be up to about 5 MB, and must reach tmux in 30 seconds. It goes through a tmux buffer,
+which is deleted when the command starts. If the shell in the pane cannot reach that tmux, for example inside another SSH
+session or a container, the command does not run: its exit code is 1, or 127 when tmux is not installed there. The buffer
+can stay in tmux then, when the command never starts, for example after `C-c`, or when the text arrives too late: see
+`tmux list-buffers`.
+
 With `noEnter`, `execute-command` sends text one character at a time, because apps like btop can ignore characters that
 arrive together. Fast typing can still lose some of them. Over SSH each character is a round trip, so long text is slow.
 For both `noEnter` and `send-keys`, the server stops sending keys when it receives a cancellation or detects a disconnect.
