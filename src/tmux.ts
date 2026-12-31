@@ -332,15 +332,12 @@ const endMarker = (submission: number) => `TMUX_MCP_DONE_${markerPrefix}_${submi
 const typedCommands = new RegExp(` ?echo "TMUX_MCP_START_${markerPrefix}_(\\d+)_"; [\\s\\S]*?; echo "TMUX_MCP_DONE_${markerPrefix}_\\d+_\\$(\\?|status)\\."\\n?`, 'g');
 
 // Send input to a tmux pane, without tracking it
-export async function sendInput(paneId: string, input: string, noEnter?: boolean): Promise<void> {
+export async function sendInput(paneId: string, input: string, noEnter?: boolean, signal?: AbortSignal): Promise<void> {
   if (noEnter) {
-    if (isTmuxKey(input)) {
-      await executeTmux(['send-keys', '-t', paneId, input]);
-    } else {
-      // Use a separate tmux call per character, as in sendKeys. Over SSH, each one is a round trip.
-      for (const char of input) {
-        await executeTmux(['send-keys', '-t', paneId, char]);
-      }
+    // Use a separate tmux call per character, as in sendKeys. Over SSH, each one is a round trip.
+    for (const key of isTmuxKey(input) ? [input] : input) {
+      signal?.throwIfAborted();
+      await executeTmux(['send-keys', '-t', paneId, key]);
     }
   } else {
     await executeTmux(['send-keys', '-t', paneId, '--', input, 'Enter']);
@@ -510,7 +507,7 @@ export function isTmuxKey(key: string): boolean {
 /**
  * Send one or more key presses to a pane, without appending Enter.
  */
-export async function sendKeys(paneId: string, keys: string[]): Promise<void> {
+export async function sendKeys(paneId: string, keys: string[], signal: AbortSignal): Promise<void> {
   const invalid = keys.filter(key => !isTmuxKey(key));
   if (invalid.length > 0) {
     throw new Error(
@@ -522,6 +519,8 @@ export async function sendKeys(paneId: string, keys: string[]): Promise<void> {
 
   // Use a separate tmux call per key. Apps like btop can ignore keys delivered in one read.
   for (const key of keys) {
+    // Stops between keys, never during one: a stopped call may already have typed its key
+    signal.throwIfAborted();
     await executeTmux(['send-keys', '-t', paneId, key]);
   }
 }

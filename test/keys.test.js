@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { afterEach, beforeEach, test } from "node:test";
+import { promisify } from "node:util";
 import { start, waitFor } from "./helper.js";
 
 let t;
@@ -54,6 +56,32 @@ test("noEnter sends each character, or a named key, with its own tmux call", asy
   await waitFor(async () => (await t.call("capture-pane", { paneId })).text === text);
   for (const key of ["C-u", "S-Up", "Escape"]) assert.equal(await calls(key), 1);
 });
+
+for (const [name, args] of [
+  ["execute-command", { command: "abc", noEnter: true }],
+  ["send-keys", { keys: ["a", "b", "c"] }]
+]) {
+  test(`${name} sends no more keys after the call is cancelled`, async () => {
+    const paneId = t.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "cat");
+    // tmux types the first key, then holds its call
+    t.tmux("set-hook", "-g", "after-send-keys", "wait-for -S typed ; wait-for continue");
+    const controller = new AbortController();
+    const result = t.client.callTool({ name, arguments: { paneId, ...args } }, { signal: controller.signal }).catch(() => {});
+    await promisify(execFile)("tmux", ["wait-for", "typed"], { env: t.env, timeout: 8000 });
+
+    controller.abort();
+    await result;
+    // The server answers this after it has read the cancellation
+    await t.call("list-sessions");
+    t.tmux("set-hook", "-gu", "after-send-keys");
+    t.tmux("wait-for", "-S", "continue");
+
+    await t.call("send-keys", { paneId, keys: ["Z"] });
+    // When the server has stopped, nothing else can be typed
+    await t.client.close();
+    assert.equal(t.tmux("capture-pane", "-p", "-t", paneId).trim(), "aZ");
+  });
+}
 
 test("rawMode runs a command that ends with a semicolon", async () => {
   await t.call("execute-command", { paneId: t.paneId, command: "echo raw-$((40 + 2));", rawMode: true });
