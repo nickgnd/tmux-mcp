@@ -30,6 +30,7 @@ export interface TmuxPane {
 export interface CommandExecution {
   id: string;
   submission: number;
+  hasStdin: boolean;
   expiry?: NodeJS.Timeout;
   paneId: string;
   command: string;
@@ -63,14 +64,19 @@ export function setSshConnection(connection: string): void {
  * preventing command injection.
  * Without -u, tmux replaces accents and symbols with _ when no language is set.
  */
-export async function executeTmux(args: string[], signal?: AbortSignal): Promise<string> {
+export async function executeTmux(args: string[], signal?: AbortSignal, stdin?: string): Promise<string> {
   try {
     const tmuxArgs = ['-u', ...args.map(escapeTrailingSemicolon)];
     // An abortable read can use an existing SSH connection but must not own it. ssh uses the first value it finds.
     const sharing = signal ? ['-o', 'ControlMaster=no'] : [];
-    const { stdout } = sshArgs
-      ? await execFile('ssh', [...sharing, ...sshArgs, ...sshDefaults, ['tmux', ...tmuxArgs.map(quoteForShell)].join(' ')], { signal })
-      : await execFile('tmux', tmuxArgs, { signal });
+    const running = sshArgs
+      ? execFile('ssh', [...sharing, ...sshArgs, ...sshDefaults, ['tmux', ...tmuxArgs.map(quoteForShell)].join(' ')], { signal })
+      : execFile('tmux', tmuxArgs, { signal });
+    if (stdin !== undefined) {
+      // The error of the command says more than a broken pipe
+      running.child.stdin?.on('error', () => {}).end(stdin);
+    }
+    const { stdout } = await running;
     // The space at the start of a pane is part of its content
     return args[0] === 'capture-pane' ? stdout.trimEnd() : stdout.trim();
   } catch (error: any) {
@@ -382,16 +388,46 @@ export async function sendInput(paneId: string, input: string, noEnter?: boolean
 }
 
 // Execute a command in a tmux pane and track its execution
-export async function executeCommand(paneId: string, command: string): Promise<string> {
+export async function executeCommand(paneId: string, command: string, signal: AbortSignal, stdin?: string): Promise<string> {
+  if (stdin === undefined) return sendCommand(paneId, command);
+
+  // A tmux buffer takes a long text to the command, also on a remote machine
+  const buffer = `tmux-mcp-${randomUUID()}`;
+  const loading = AbortSignal.timeout(30 * 1000);
+  const deleteBuffer = () => executeTmux(['delete-buffer', '-b', buffer], AbortSignal.timeout(5000)).catch(() => {});
+  try {
+    await executeTmux(['load-buffer', '-b', buffer, '-'], loading, stdin);
+    signal.throwIfAborted();
+  } catch (error: any) {
+    await deleteBuffer();
+    throw new Error(`The command was NOT sent, because its stdin did not reach tmux${loading.aborted ? ' in 30 seconds' : ''}. ${error.message}`);
+  }
+
+  // The first show-buffer stops here when the pane cannot reach tmux: the command would run without its text
+  const show = `command tmux show-buffer -b ${buffer}`;
+  try {
+    return await sendCommand(paneId, command, `${show} >/dev/null && ${show} \\; delete-buffer -b ${buffer} 2>/dev/null | `);
+  } catch (error: any) {
+    // A command that may have been sent still needs its text
+    if (!error.message.includes(maybeSent)) await deleteBuffer();
+    throw error;
+  }
+}
+
+async function sendCommand(paneId: string, command: string, input = ''): Promise<string> {
   const submission = ++submissions;
   const exitCode = shellConfig.type === 'fish' ? '$status' : '$?';
   // The first space keeps the command out of the shell history.
   // eval keeps the end of the command, for example a comment, away from the end marker.
-  const fullCommand = ` echo "${startMarker(submission)}"; eval ${quoteForShell(command)}; echo "${endMarker(submission)}${exitCode}."`;
+  // After a pipe, C-c in some versions of zsh stops only one step of the command. ( ) stops all of it, but fish has none.
+  const evalCommand = `eval ${quoteForShell(command)}`;
+  const run = input && shellConfig.type !== 'fish' ? `(${evalCommand})` : evalCommand;
+  const fullCommand = ` echo "${startMarker(submission)}"; ${input}${run}; echo "${endMarker(submission)}${exitCode}."`;
 
   const execution: CommandExecution = {
     id: randomUUID(),
     submission,
+    hasStdin: input !== '',
     paneId,
     command,
     status: 'pending',
@@ -439,7 +475,8 @@ export async function checkCommandStatus(commandId: string, signal?: AbortSignal
   const end = content.match(new RegExp(`${endMarker(command.submission)}(\\d+)\\.`));
   if (!end) {
     // C-c can cancel the whole line, end marker included. A running shell script looks the same, so this is not final.
-    if (afterStart(command.submission, content)?.includes('^C') && await isShellInForeground(command.paneId, signal)) {
+    // With stdin, tmux always sees the shell in the foreground, so it says nothing about C-c.
+    if (!command.hasStdin && afterStart(command.submission, content)?.includes('^C') && await isShellInForeground(command.paneId, signal)) {
       if (isFinished(command)) return command;
       return { ...command, result: 'The command may have been interrupted with C-c. Use get-command-result again, or capture-pane, to check if it is still running.' };
     }
@@ -469,9 +506,10 @@ export async function executeCommandAndWait(
   command: string,
   timeoutMs: number,
   pollIntervalMs: number,
-  signal: AbortSignal
+  signal: AbortSignal,
+  stdin?: string
 ): Promise<CommandExecution> {
-  const commandId = await executeCommand(paneId, command);
+  const commandId = await executeCommand(paneId, command, signal, stdin);
 
   // Stops the check in progress when the time is over, or when the client cancels the call or disconnects
   const controller = new AbortController();

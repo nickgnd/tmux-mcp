@@ -280,18 +280,22 @@ function createServer() {
         paneId: z.string().describe("ID of the tmux pane"),
         command: z.string().describe("Command to execute"),
         rawMode: z.boolean().optional().describe("Execute command without wrapper markers for REPL/interactive compatibility. Disables get-command-result status tracking, so no Command ID is returned. Use capture-pane after execution to verify command outcome."),
-        noEnter: z.boolean().optional().describe("Send keystrokes without pressing Enter. For TUI navigation in apps like btop, vim and less. Supports special keys (Up, Down, Escape, Tab, etc.), modifiers (C-c, M-x, S-Up) and text (sent one character at a time). Automatically applies rawMode. Long text can be slow over SSH, and typing may continue after a client timeout. Use capture-pane to verify the result before retrying. Text left at a shell prompt runs together with the next command: clear it with C-u first.")
+        noEnter: z.boolean().optional().describe("Send keystrokes without pressing Enter. For TUI navigation in apps like btop, vim and less. Supports special keys (Up, Down, Escape, Tab, etc.), modifiers (C-c, M-x, S-Up) and text (sent one character at a time). Automatically applies rawMode. Long text can be slow over SSH, and typing may continue after a client timeout. Use capture-pane to verify the result before retrying. Text left at a shell prompt runs together with the next command: clear it with C-u first."),
+        stdin: z.string().min(1).optional().describe("Text to pass to the command on its standard input, for example a long prompt for `claude -p`. The shell does not read it, so quotes and special characters are safe, and it can be up to about 5 MB, while a command is limited to about 16 KB. The command does not run if its shell cannot reach this tmux, for example inside a container or another SSH session. Cannot be used with rawMode or noEnter.")
       })
     },
-    async ({ paneId, command, rawMode, noEnter }, ctx) => {
+    async ({ paneId, command, rawMode, noEnter, stdin }, ctx) => {
       try {
+        if (stdin && (rawMode || noEnter)) {
+          throw new Error('stdin cannot be used with rawMode or noEnter');
+        }
         if (rawMode || noEnter) {
           await tmux.sendInput(paneId, command, noEnter, ctx.mcpReq.signal);
           const modeText = noEnter ? "Keys sent without Enter" : "Interactive command started (rawMode)";
           return reply(`${modeText}.\n\nStatus tracking is disabled.\nUse 'capture-pane' with paneId '${paneId}' to verify the command outcome.`);
         }
 
-        const commandId = await tmux.executeCommand(paneId, command);
+        const commandId = await tmux.executeCommand(paneId, command, ctx.mcpReq.signal, stdin);
 
         // Create the resource URI for this command's results
         const resourceUri = `tmux://command/${commandId}/result`;
@@ -312,15 +316,16 @@ function createServer() {
         paneId: z.string().describe("ID of the tmux pane"),
         command: z.string().describe("Command to execute, with the same rules as in 'execute-command'"),
         timeout: z.number().min(1).max(600).optional().describe("Maximum time to wait for completion, in seconds, after the command is sent. Default: 30. Max: 600 (10 min). Many clients stop waiting after 60 seconds, and then you do not get the Command ID: for longer commands, prefer 'execute-command'. If exceeded, the tool returns with status 'pending' and does not stop the command, which may still be running or have just finished."),
-        pollInterval: z.number().min(50).max(5000).optional().describe("Polling interval in milliseconds while waiting. Default: 500. No check starts after the timeout. Lower values give faster response but more tmux calls.")
+        pollInterval: z.number().min(50).max(5000).optional().describe("Polling interval in milliseconds while waiting. Default: 500. No check starts after the timeout. Lower values give faster response but more tmux calls."),
+        stdin: z.string().min(1).optional().describe("Text to pass to the command on its standard input, for example a long prompt for `claude -p`. The shell does not read it, so quotes and special characters are safe, and it can be up to about 5 MB, while a command is limited to about 16 KB. The command does not run if its shell cannot reach this tmux, for example inside a container or another SSH session.")
       })
     },
-    async ({ paneId, command, timeout, pollInterval }, ctx) => {
+    async ({ paneId, command, timeout, pollInterval, stdin }, ctx) => {
       try {
         const timeoutMs = (timeout ?? 30) * 1000;
         const pollMs = pollInterval ?? 500;
 
-        const result = await tmux.executeCommandAndWait(paneId, command, timeoutMs, pollMs, ctx.mcpReq.signal);
+        const result = await tmux.executeCommandAndWait(paneId, command, timeoutMs, pollMs, ctx.mcpReq.signal, stdin);
 
         let resultText: string;
         if (result.status === 'pending' && result.result) {

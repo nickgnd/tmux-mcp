@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -66,6 +67,12 @@ for (const shell of ["bash", "zsh", "fish"]) {
     test("runs commands with quotes, comments and several lines", async () => {
       const { output } = await t.finished(await t.execute(paneId, "echo \"it's\" 'x\\y' # comment\necho \"$HOME\""));
       assert.equal(output, `it's x\\y\n/home/${shell}-user`);
+    });
+
+    test("passes a long text to a remote command", async () => {
+      const text = "it's 日本 \"$HOME\" `id`\n".repeat(2000);
+      const { text: result } = await t.call("execute-command-wait", { paneId, command: "sha256sum", stdin: text });
+      assert.ok(result.includes(createHash("sha256").update(text).digest("hex")));
     });
 
     test("lists its panes as resources", async () => {
