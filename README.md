@@ -192,5 +192,10 @@ status check. Expiry never stops a command. Input sent with `rawMode` or `noEnte
 `capture-pane` returns the visible pane plus the `lines` of history above it. `lines` must be a whole number from 1 to
 2147483648: other values return an error. If it is empty or missing, the default is 200.
 
+With `noEnter`, `execute-command` sends text one character at a time, because apps like btop can ignore characters that
+arrive together. Fast typing can still lose some of them. Over SSH each character is a round trip, so long text is slow.
+A failure can leave partial input in the pane. A client timeout does not stop the server from typing. Wait for input to
+settle and check the pane with `capture-pane` before retrying.
+
 The kill tools do not guess the target. tmux also accepts the start of a name, patterns, window numbers and empty targets, so `prod` could kill `production`. If more than one window matches, nothing is killed: use the ID.
 

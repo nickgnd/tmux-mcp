@@ -95,11 +95,9 @@ for (const shell of ["bash", "zsh", "fish"]) {
       await waitFor(async () => (await t.call("capture-pane", { paneId })).text.includes("one\\two\\\\'\\"));
     });
 
-    test("types a long text with one connection", async () => {
+    test("types a long text", async () => {
       const text = `# ${"0123456789".repeat(10)}`;
-      const started = Date.now();
       await t.call("execute-command", { paneId, command: text, noEnter: true });
-      assert.ok(Date.now() - started < 2000);
       await waitFor(async () => (await t.call("capture-pane", { paneId })).text.replaceAll("\n", "").includes(text));
     });
 
