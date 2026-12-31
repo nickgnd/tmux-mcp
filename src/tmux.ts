@@ -66,8 +66,10 @@ export function setSshConnection(connection: string): void {
 export async function executeTmux(args: string[], signal?: AbortSignal): Promise<string> {
   try {
     const tmuxArgs = ['-u', ...args.map(escapeTrailingSemicolon)];
+    // An abortable read can use an existing SSH connection but must not own it. ssh uses the first value it finds.
+    const sharing = signal ? ['-o', 'ControlMaster=no'] : [];
     const { stdout } = sshArgs
-      ? await execFile('ssh', [...sshArgs, ...sshDefaults, ['tmux', ...tmuxArgs.map(quoteForShell)].join(' ')], { signal })
+      ? await execFile('ssh', [...sharing, ...sshArgs, ...sshDefaults, ['tmux', ...tmuxArgs.map(quoteForShell)].join(' ')], { signal })
       : await execFile('tmux', tmuxArgs, { signal });
     // The space at the start of a pane is part of its content
     return args[0] === 'capture-pane' ? stdout.trimEnd() : stdout.trim();
