@@ -255,7 +255,7 @@ function createServer() {
   server.registerTool(
     "send-keys",
     {
-      description: "Send raw key presses to a tmux pane without running a command or pressing Enter. Use this for terminal control: interrupt a running process with `C-c`, send EOF with `C-d`, suspend with `C-z`, clear the current line with `C-u`, leave an editor mode with `Escape`, or navigate a TUI with arrow keys. Keys are sent in order, so `[\"C-c\", \"C-c\"]` presses Ctrl-C twice. Unlike `execute-command`, the input is validated as key names, so a wrong name is reported as an error instead of being typed into the pane as text.",
+      description: "Send raw key presses to a tmux pane without running a command or pressing Enter. Use this for terminal control: interrupt a running process with `C-c`, send EOF with `C-d`, suspend with `C-z`, clear the current line with `C-u`, leave an editor mode with `Escape`, or navigate a TUI with arrow keys. Keys are sent in order, so `[\"C-c\", \"C-c\"]` presses Ctrl-C twice. Unlike `execute-command`, the input is validated as key names, so a wrong name is reported as an error instead of being typed into the pane as text. If the pane is in copy mode, for example because the user scrolled up, the first keys go to copy mode and not to the program.",
       inputSchema: z.object({
         paneId: z.string().describe("ID of the tmux pane"),
         keys: z.array(z.string()).min(1).describe("Keys to press, in order. Each is a single character (e.g. \"q\"), a named key (Up, Down, Left, Right, Enter, Escape, Space, Tab, BSpace, BTab, Delete, Insert, Home, End, PageUp, PageDown, F1-F12), or either of those with C- (ctrl), M- (alt) or S- (shift) modifiers, e.g. \"C-c\", \"M-x\", \"S-Up\".")
@@ -280,7 +280,7 @@ function createServer() {
         paneId: z.string().describe("ID of the tmux pane"),
         command: z.string().describe("Command to execute"),
         rawMode: z.boolean().optional().describe("Execute command without wrapper markers for REPL/interactive compatibility. Disables get-command-result status tracking, so no Command ID is returned. Use capture-pane after execution to verify command outcome."),
-        noEnter: z.boolean().optional().describe("Send keystrokes without pressing Enter. For TUI navigation in apps like btop, vim and less. Supports special keys (Up, Down, Escape, Tab, etc.), modifiers (C-c, M-x, S-Up) and text (sent one character at a time). Automatically applies rawMode. Long text can be slow over SSH, and typing may continue after a client timeout. Use capture-pane to verify the result before retrying.")
+        noEnter: z.boolean().optional().describe("Send keystrokes without pressing Enter. For TUI navigation in apps like btop, vim and less. Supports special keys (Up, Down, Escape, Tab, etc.), modifiers (C-c, M-x, S-Up) and text (sent one character at a time). Automatically applies rawMode. Long text can be slow over SSH, and typing may continue after a client timeout. Use capture-pane to verify the result before retrying. Text left at a shell prompt runs together with the next command: clear it with C-u first.")
       })
     },
     async ({ paneId, command, rawMode, noEnter }, ctx) => {

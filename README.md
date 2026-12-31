@@ -199,11 +199,15 @@ With `noEnter`, `execute-command` sends text one character at a time, because ap
 arrive together. Fast typing can still lose some of them. Over SSH each character is a round trip, so long text is slow.
 For both `noEnter` and `send-keys`, the server stops sending keys when it receives a cancellation or detects a disconnect.
 A key already sent may still arrive. If the client just stops waiting, typing can continue. A failure or cancellation can
-leave partial input in the pane. Check `capture-pane` before retrying.
+leave partial input in the pane. Check `capture-pane` before retrying. Text left at a shell prompt runs together with the
+next command: clear it with `C-u` first.
+
+In a pane in copy mode, for example because you scrolled up, the first keys go to copy mode and not to the program.
 
 While a call is typing in a pane, other calls that write to the same pane fail without sending anything, also when they are
-sent together: send them one after the other. Only the typing blocks, not waiting for a result. This covers calls to one
-server that use the pane ID, not other servers, names used instead of the ID, or what you type yourself.
+sent together: send them one after the other. Only the typing blocks, not waiting for a result. If tmux or SSH does not
+answer for 30 seconds, the call fails and the pane is free again, but its input may still arrive later. This covers calls
+to one server that use the pane ID, not other servers, names used instead of the ID, or what you type yourself.
 
 The kill tools do not guess the target. tmux also accepts the start of a name, patterns, window numbers and empty targets,
 so `prod` could kill `production`. They accept only:

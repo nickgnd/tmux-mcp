@@ -174,6 +174,21 @@ async function connectToPane(context, name, options) {
   return () => t.call("execute-command-wait", { paneId, command: "echo hello", timeout: 10 });
 }
 
+test("says that a command may have been sent when the connection closes", async () => {
+  const t = await connect(["--ssh", connection("bash-user")]);
+  try {
+    const session = await t.json("create-session", { name: "closed" });
+    const [{ id: paneId }] = await t.json("list-panes", { windowId: session.id });
+    run("docker", "exec", "-u", "bash-user", container, "tmux", "set-hook", "-t", "closed", "after-send-keys", "run-shell 'pkill -KILL -u bash-user sshd'");
+    const { text, isError } = await t.call("execute-command", { paneId, command: "echo arrived" });
+    assert.equal(isError, true);
+    assert.match(text, /may have been sent/);
+    await waitFor(async () => (await t.call("capture-pane", { paneId })).text.includes("\narrived"));
+  } finally {
+    await t.client.close();
+  }
+});
+
 test("a wait uses an SSH connection that is already open", async context => {
   const options = `-o ControlPath=${dir}/open`;
   const shared = connection("bash-user", options).split(" ");
