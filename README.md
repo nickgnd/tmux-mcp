@@ -181,7 +181,7 @@ status check. Expiry never stops a command. Input sent with `rawMode` or `noEnte
 - `get-current-session` - Get the tmux session, window and pane where the server runs. It has an answer only when your MCP
   client runs inside tmux and passes `TMUX` and `TMUX_PANE` to the server, as Claude Code does
 - `list-windows` - List windows in a tmux session
-- `list-panes` - List panes in a tmux window
+- `list-panes` - List panes in a tmux window, or in every session, with their program, size and state
 - `capture-pane` - Capture content from a tmux pane
 - `create-session` - Create a new tmux session
 - `create-window` - Create a new window in a tmux session
@@ -194,6 +194,12 @@ status check. Expiry never stops a command. Input sent with `rawMode` or `noEnte
 - `execute-command` - Execute a command in a tmux pane
 - `execute-command-wait` - Execute a command and wait for its result in a single call
 - `get-command-result` - Get the result of an executed command
+
+`list-panes` lists the panes of one window, or of every session when `windowId` is missing. A window linked in more than
+one place, also twice in the same session, is then listed once for each link. If `synchronized` is true, keys sent to
+that pane can also reach the other synchronized panes of its window. `command` is the program in the foreground at that
+moment: a shell there does not mean that it is ready for input. It is null if the pane is dead, or if the name is not
+available or looks like an assignment (`NAME=value`), which could contain a password.
 
 `capture-pane` returns the visible pane plus the `lines` of history above it. `lines` must be a whole number from 0, for
 only the visible pane, to 2147483648: other values return an error. If it is empty or missing, the default is 200.
@@ -217,6 +223,7 @@ leave partial input in the pane. Check `capture-pane` before retrying. Text left
 next command: clear it with `C-u` first.
 
 In a pane in copy mode, for example because you scrolled up, the first keys go to copy mode and not to the program.
+`list-panes` shows the `mode` of each pane.
 
 Send writes to the same pane one at a time. While the server loads `stdin` or sends keys, it rejects other writes to
 that pane without sending them. Waiting for a result does not block input. Each write fails if tmux or SSH does not
