@@ -135,10 +135,36 @@ Then use `--ssh=my-server`.
 **Warning:** Do not use `-M` with `--ssh`. It forces master mode, so a timeout or cancellation can disconnect other SSH
 sessions sharing the connection. Use `ControlMaster=auto` instead.
 
+**To use a [separate tmux server](#separate-tmux-server) on the remote machine,** set `TMUX_TMPDIR` there, in the same
+files as below: a variable of your own machine does not reach it. This is not only for tmux-mcp: it changes every login
+of that remote user, also yours. To keep your own tmux there as it is, use another remote user.
+
 **If the remote machine does not find `tmux`,** add its folder to the `PATH` in a file that the shell also reads for
 SSH commands: at the top of `~/.bashrc` for bash, `~/.zshenv` for zsh, `~/.config/fish/config.fish` for fish.
 
 SSH is tested with Linux as the remote machine.
+
+### Separate tmux server
+
+By default, the assistant sees all your tmux sessions. To give it a tmux server of its own, create a private folder with
+`mkdir -m 700 ~/tmux-agents`, and use its full path, without commas: tmux cuts it at a comma, and `stdin` fails.
+
+```json
+"mcpServers": {
+  "tmux": {
+    "command": "env",
+    "args": ["-u", "TMUX", "-u", "TMUX_PANE", "TMUX_TMPDIR=/home/me/tmux-agents", "npx", "-y", "tmux-mcp"]
+  }
+}
+```
+
+To watch it: `env -u TMUX TMUX_TMPDIR=/home/me/tmux-agents tmux attach`.
+
+- **The folder must exist.** If it does not, or if `TMUX` is still set, tmux uses your normal server without any
+  warning. Check with `list-sessions`: your own sessions must not be there. An error is normal until the first session
+  is created.
+- **This is not a sandbox.** It only avoids mistakes. The assistant still runs commands as you, and can reach your files
+  and your normal tmux server from there.
 
 ### Running in Docker
 
