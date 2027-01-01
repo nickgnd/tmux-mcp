@@ -327,16 +327,18 @@ export async function splitPane(
   size?: number
 ): Promise<TmuxPane | null> {
   // Build the split-window args
-  const args = ['split-window', '-P', '-F', '#{window_id}:#{pane_id}', direction === 'horizontal' ? '-h' : '-v', '-t', targetPaneId];
+  const args = ['split-window', '-P', '-F', '#{pane_id}', direction === 'horizontal' ? '-h' : '-v', '-t', targetPaneId];
 
   // Add size if specified (as percentage)
   if (size !== undefined && size > 0 && size < 100) {
     args.push('-l', `${size}%`);
   }
 
-  const [windowId, paneId] = (await executeTmux(args)).split(':');
-  const panes = await listPanes(windowId);
-  return panes.find(pane => pane.id === paneId) || null;
+  const paneId = await executeTmux(args);
+  // Read afterwards, because a hook can change the new pane, or close it
+  const format = '#{pane_id}\t#{window_id}\t#{?pane_active,1,0}\t#{pane_title}';
+  const [id, windowId, active, title = ''] = (await executeTmux(['display-message', '-p', '-t', paneId, format])).split('\t');
+  return id === paneId ? { id, windowId, title, active: active === '1' } : null;
 }
 
 // Map to track ongoing command executions

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { connect, serverPath, start, waitFor } from "./helper.js";
 
@@ -107,6 +109,33 @@ test("says that a pane is empty", async () => {
 
 test("reports a tmux failure as an error", async () => {
   assert.equal((await t.call("capture-pane", { paneId: "%999" })).isError, true);
+});
+
+test("split-pane returns only the basic details of the new pane, as hooks left it", async () => {
+  t.tmux("set-hook", "-g", "after-split-window", "select-pane -T '%H #{pane_id}' ; last-pane");
+  const windowId = t.tmux("display-message", "-p", "-t", t.paneId, "#{window_id}");
+  const pane = await t.json("split-pane", { paneId: t.paneId });
+  assert.notEqual(pane.id, t.paneId);
+  assert.deepEqual(pane, { id: pane.id, windowId, title: `%H ${pane.id}`, active: false });
+  assert.deepEqual(Object.keys(pane), ["id", "windowId", "title", "active"]);
+});
+
+test("split-pane does not need the list of the other panes", async () => {
+  const bin = join(t.dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "tmux"), `#!/bin/sh
+if [ "$2" = list-panes ]; then echo "too much output" >&2; exit 1; fi
+PATH="\${PATH#*:}"
+exec tmux "$@"
+`, { mode: 0o755 });
+  const server = await connect([], { ...t.env, PATH: `${bin}:${t.env.PATH}` });
+  try {
+    const { text, isError } = await server.call("split-pane", { paneId: t.paneId });
+    assert.equal(isError, false, text);
+    assert.equal(t.tmux("list-panes", "-t", "main", "-F", "#{pane_id}").split("\n").length, 2);
+  } finally {
+    await server.client.close();
+  }
 });
 
 test("lists the panes of every session as resources", async () => {
