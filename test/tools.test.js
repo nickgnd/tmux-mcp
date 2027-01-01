@@ -160,7 +160,7 @@ test("a misspelled window argument does not list every session", async () => {
 
 test("keeps the panes apart when a program has a tab and a new line in its name", async () => {
   const paneId = t.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "main", "bash", "-c", "exec -a $'t\tb\né:l' sleep 60");
-  await waitFor(() => t.tmux("display-message", "-p", "-t", paneId, "#{pane_current_command}") !== "bash");
+  await waitFor(() => /^(t\tb\né:l|sleep)$/.test(t.tmux("-u", "display-message", "-p", "-t", paneId, "#{pane_current_command}")));
   const panes = await t.json("list-panes");
   assert.deepEqual(panes.map(({ id }) => id), [t.paneId, paneId]);
   // macOS gives the name of the file
