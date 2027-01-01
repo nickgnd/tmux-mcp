@@ -111,6 +111,86 @@ test("reports a tmux failure as an error", async () => {
   assert.equal((await t.call("capture-pane", { paneId: "%999" })).isError, true);
 });
 
+test("lists the panes of a window with their program, size and state", async () => {
+  const windowId = t.tmux("new-window", "-d", "-P", "-F", "#{window_id}", "-t", "main", "sleep", "60");
+  const first = t.tmux("display-message", "-p", "-t", windowId, "#{pane_id}");
+  const second = t.tmux("split-window", "-d", "-h", "-l", "40", "-P", "-F", "#{pane_id}", "-t", first, "sleep", "60");
+  t.tmux("select-pane", "-t", first, "-T", " a:b | c");
+  t.tmux("select-pane", "-t", second, "-T", "");
+  const pane = { id: first, windowId, title: " a:b | c", active: true, command: "sleep", width: 79, height: 40, mode: null, synchronized: false, dead: false };
+  const other = { ...pane, id: second, title: "", active: false, width: 40 };
+  assert.deepEqual(await t.json("list-panes", { windowId }), [pane, other]);
+
+  t.tmux("set-option", "-w", "-t", windowId, "synchronize-panes", "on");
+  t.tmux("set-option", "-w", "-t", windowId, "remain-on-exit", "on");
+  t.tmux("copy-mode", "-t", first);
+  t.tmux("run-shell", "-t", second, "kill #{pane_pid}");
+  await waitFor(() => t.tmux("display-message", "-p", "-t", second, "#{pane_dead}") === "1");
+  const states = (await t.json("list-panes", { windowId })).map(({ mode, synchronized, dead }) => ({ mode, synchronized, dead }));
+  assert.deepEqual(states, [{ mode: "copy-mode", synchronized: true, dead: false }, { mode: null, synchronized: true, dead: true }]);
+});
+
+test("lists the panes of every session when there is no window", async () => {
+  const [sessionId, linkedId] = t.tmux("new-session", "-d", "-P", "-F", "#{session_id} #{pane_id}", "-s", "other", "sleep", "60").split(" ");
+  const main = t.tmux("display-message", "-p", "-t", t.paneId, "#{session_id} #{window_id}").split(" ");
+  const window = t.tmux("display-message", "-p", "-t", linkedId, "#{window_id}");
+  t.tmux("link-window", "-d", "-s", window, "-t", "main:");
+  const places = (await t.json("list-panes")).map(({ id, sessionId, windowId, command }) => [id, sessionId, windowId, command]);
+  assert.deepEqual(places, [
+    [t.paneId, ...main, "bash"],
+    // The linked window is in both sessions
+    [linkedId, main[0], window, "sleep"],
+    [linkedId, sessionId, window, "sleep"]
+  ]);
+});
+
+test("an empty window target does not list every session", async () => {
+  t.tmux("new-session", "-d", "-s", "other", "cat");
+  const panes = await t.json("list-panes", { windowId: "" });
+  assert.equal(panes.length, 1);
+  assert.equal("sessionId" in panes[0], false);
+});
+
+test("a misspelled window argument does not list every session", async () => {
+  const { text, isError } = await t.call("list-panes", { windowID: "@0" });
+  assert.equal(isError, true);
+  assert.match(text, /windowID/);
+  assert.equal((await t.json("list-panes", {})).length, 1);
+});
+
+test("keeps the panes apart when a program has a tab and a new line in its name", async () => {
+  const paneId = t.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "main", "bash", "-c", "exec -a $'t\tb\né:l' sleep 60");
+  await waitFor(() => t.tmux("display-message", "-p", "-t", paneId, "#{pane_current_command}") !== "bash");
+  const panes = await t.json("list-panes");
+  assert.deepEqual(panes.map(({ id }) => id), [t.paneId, paneId]);
+  // macOS gives the name of the file
+  assert.match(panes[1].command, /^(t b é:l|sleep)$/);
+});
+
+test("does not show how a dead pane was started", async () => {
+  t.tmux("set-option", "-g", "remain-on-exit", "on");
+  const [windowId, paneId] = t.tmux("new-window", "-d", "-P", "-F", "#{window_id} #{pane_id}", "-t", "main", "SECRET_TOKEN=abc true").split(" ");
+  await waitFor(() => t.tmux("display-message", "-p", "-t", paneId, "#{pane_dead}") === "1");
+  for (const args of [{ windowId }, {}]) {
+    const pane = (await t.json("list-panes", args)).find(({ id }) => id === paneId);
+    assert.equal(pane.dead, true);
+    assert.equal(pane.command, null);
+  }
+});
+
+test("does not show how a pane was started when its program has no name", async () => {
+  t.tmux("set-option", "-g", "default-shell", "/bin/bash");
+  const start = `SECRET_TOKEN=abc exec bash -c "exec -a '' sleep 60"`;
+  const [windowId, paneId] = t.tmux("new-window", "-d", "-P", "-F", "#{window_id} #{pane_id}", "-t", "main", start).split(" ");
+  // Some systems give the file name. Others give no name, and tmux uses the start command
+  const [name] = await waitFor(() => t.tmux("display-message", "-p", "-t", paneId, "#{pane_current_command}").match(/^(sleep|SECRET_TOKEN=abc)$/));
+  for (const args of [{ windowId }, {}]) {
+    const pane = (await t.json("list-panes", args)).find(({ id }) => id === paneId);
+    assert.equal(pane.dead, false);
+    assert.equal(pane.command, name === "sleep" ? "sleep" : null);
+  }
+});
+
 test("split-pane returns only the basic details of the new pane, as hooks left it", async () => {
   t.tmux("set-hook", "-g", "after-split-window", "select-pane -T '%H #{pane_id}' ; last-pane");
   const windowId = t.tmux("display-message", "-p", "-t", t.paneId, "#{window_id}");
@@ -167,6 +247,24 @@ test("lists no panes when tmux has no sessions", async () => {
   t.tmux("set-option", "-g", "exit-empty", "off");
   t.tmux("kill-session", "-t", "main");
   assert.deepEqual((await t.client.listResources()).resources.map(({ uri }) => uri), ["tmux://sessions"]);
+});
+
+test("lists no panes when tmux returns nothing", async () => {
+  const bin = join(t.dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "tmux"), `#!/bin/sh
+if [ "$2" = list-panes ]; then exit 0; fi
+PATH="\${PATH#*:}"
+exec tmux "$@"
+`, { mode: 0o755 });
+  const server = await connect([], { ...t.env, PATH: `${bin}:${t.env.PATH}` });
+  try {
+    assert.deepEqual(await server.json("list-panes"), []);
+    const { resources } = await server.client.listResources();
+    assert.deepEqual(resources.filter(({ uri }) => uri.startsWith("tmux://pane/")), []);
+  } finally {
+    await server.client.close();
+  }
 });
 
 test("accepts only a number of lines that tmux can use", async () => {

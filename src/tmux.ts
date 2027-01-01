@@ -167,36 +167,61 @@ export async function listWindows(sessionId: string): Promise<TmuxWindow[]> {
   });
 }
 
-/**
- * List panes in a window
- */
-export async function listPanes(windowId: string): Promise<TmuxPane[]> {
-  const format = "#{pane_id}:#{?pane_active,1,0}:#{pane_title}";
-  const output = await executeTmux(['list-panes', '-t', windowId, '-F', format]);
+export interface TmuxPaneDetails extends TmuxPane {
+  command: string | null;
+  width: number;
+  height: number;
+  mode: string | null;
+  synchronized: boolean;
+  dead: boolean;
+}
 
-  if (!output) return [];
+// A program can have a tab or a new line in its name, which would mix up the fields and the panes. tmux refuses them
+// in titles, and the title is last because it can be empty.
+const paneFields = [
+  '#{pane_id}', '#{window_id}', '#{?pane_active,1,0}',
+  // For a dead pane, tmux gives the command that started it, which can contain a password
+  '#{?pane_dead,,#{s/[\t\n]/ /:pane_current_command}}',
+  '#{pane_width}', '#{pane_height}', '#{pane_mode}', '#{?pane_synchronized,1,0}', '#{?pane_dead,1,0}', '#{pane_title}'
+];
 
-  return output.split('\n').map(line => {
-    const [id, active, ...title] = line.split(':');
-    return {
-      id,
-      windowId,
-      title: title.join(':'),
-      active: active === '1'
-    };
-  });
+function parsePane([id, windowId, active, command, width, height, mode, synchronized, dead, title = '']: string[]): TmuxPaneDetails {
+  return {
+    id,
+    windowId,
+    title,
+    active: active === '1',
+    // Without a program name, tmux gives the start command, which can be PASSWORD=...
+    command: command && !command.includes('=') ? command : null,
+    width: parseInt(width, 10),
+    height: parseInt(height, 10),
+    mode: mode || null,
+    synchronized: synchronized === '1',
+    dead: dead === '1'
+  };
 }
 
 /**
- * List the panes of every session. The panes of a linked window are listed once for each session.
+ * List panes in a window
  */
-export async function listAllPanes(): Promise<{ id: string; session: string; title: string; active: boolean }[]> {
-  const format = "#{pane_id}\t#{session_name}\t#{?pane_active,1,0}\t#{pane_title}";
-  const output = await executeTmux(['list-panes', '-a', '-F', format]);
+export async function listPanes(windowId: string): Promise<TmuxPaneDetails[]> {
+  const output = await executeTmux(['list-panes', '-t', windowId, '-F', paneFields.join('\t')]);
+  if (!output) return [];
+
+  return output.split('\n').map(line => ({ ...parsePane(line.split('\t')), windowId }));
+}
+
+/**
+ * List the panes of every session. The panes of a linked window are listed once for each link.
+ */
+export async function listAllPanes(): Promise<(TmuxPaneDetails & { sessionId: string; session: string })[]> {
+  const fields = ['#{session_id}', '#{session_name}', ...paneFields];
+  const output = await executeTmux(['list-panes', '-a', '-F', fields.join('\t')]);
+  if (!output) return [];
 
   return output.split('\n').map(line => {
-    const [id, session, active, ...title] = line.split('\t');
-    return { id, session, title: title.join('\t'), active: active === '1' };
+    const [sessionId, session, ...pane] = line.split('\t');
+    return { ...parsePane(pane), sessionId, session };
   });
 }
 

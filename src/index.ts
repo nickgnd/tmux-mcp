@@ -100,14 +100,15 @@ function createServer() {
   server.registerTool(
     "list-panes",
     {
-      description: "List panes in a tmux window",
-      inputSchema: z.object({
-        windowId: z.string().describe("ID of the tmux window")
+      description: "List panes in a tmux window, or in every session. For each pane: title, program in the foreground (null if the pane is dead, or if the name is not available or looks like an assignment, NAME=value), size, mode (for example copy-mode, or null), and whether it is synchronized or dead. Keys sent to a synchronized pane can also reach the other synchronized panes of its window. Without windowId, a pane also has the ID and name of its session, and is listed once for each link of its window",
+      // Strict: with a misspelled windowId, it would list every session
+      inputSchema: z.strictObject({
+        windowId: z.string().optional().describe("ID of the tmux window. Default: all the windows of every session")
       })
     },
     async ({ windowId }) => {
       try {
-        const panes = await tmux.listPanes(windowId);
+        const panes = windowId === undefined ? await tmux.listAllPanes() : await tmux.listPanes(windowId);
         return reply(JSON.stringify(panes, null, 2));
       } catch (error) {
         return failure(`Error listing panes: ${error}`);
