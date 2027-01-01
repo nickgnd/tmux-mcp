@@ -193,7 +193,7 @@ status check. Expiry never stops a command. Input sent with `rawMode` or `noEnte
 - `send-keys` - Send raw key presses to a tmux pane (e.g. `C-c` to interrupt, `Escape`, arrow keys)
 - `execute-command` - Execute a command in a tmux pane
 - `execute-command-wait` - Execute a command and wait for its result in a single call
-- `get-command-result` - Get the result of an executed command
+- `get-command-result` - Get the result of an executed command, or only its last `lines`
 
 `list-panes` lists the panes of one window, or of every session when `windowId` is missing. A window linked in more than
 one place, also twice in the same session, is then listed once for each link. If `synchronized` is true, keys sent to

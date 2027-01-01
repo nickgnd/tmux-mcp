@@ -37,6 +37,8 @@ export interface CommandExecution {
   status: 'pending' | 'completed' | 'error';
   startTime: Date;
   result?: string;
+  // The first line of the result is a warning of ours
+  missingStart?: boolean;
   exitCode?: number;
 }
 
@@ -539,8 +541,10 @@ export async function checkCommandStatus(commandId: string, signal?: AbortSignal
   }
 
   const beforeEnd = content.slice(0, end.index);
-  const output = afterStart(command.submission, beforeEnd) ?? `[Start of the output not captured. The text below may include earlier content of the pane]\n${beforeEnd}`;
+  const captured = afterStart(command.submission, beforeEnd);
+  const output = captured ?? `[Start of the output not captured. The text below may include earlier content of the pane]\n${beforeEnd}`;
 
+  command.missingStart = captured === undefined;
   command.exitCode = parseInt(end[1], 10);
   command.status = command.exitCode === 0 ? 'completed' : 'error';
   command.result = output

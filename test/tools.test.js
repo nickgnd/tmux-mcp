@@ -267,6 +267,45 @@ exec tmux "$@"
   }
 });
 
+test("returns only the last lines of a result, and keeps all of it", async () => {
+  const commandId = await t.execute("printf '1\n\n  3\n\n  5\n'; sh -c 'exit 7'");
+  const result = async lines => (await t.call("get-command-result", { commandId, lines })).text;
+  await waitFor(async () => (await result()).startsWith("Status: error"));
+  const all = await result();
+  const [header, output] = all.split("--- Output ---\n");
+  const full = output.split("\n");
+  // tmux 3.2a adds spaces at the end of the lines
+  assert.deepEqual(full.map(line => line.trimEnd()), ["1", "", "  3", "", "  5"]);
+
+  for (const lines of [3, 1]) {
+    assert.equal(await result(lines), `${header}--- Output ---\n[Last ${lines} of 5 lines]\n${full.slice(-lines).join("\n")}`);
+  }
+  for (const lines of [5, 100, undefined]) assert.equal(await result(lines), all);
+  for (const lines of [0, -1, 1.5]) {
+    assert.equal((await t.call("get-command-result", { commandId, lines })).isError, true);
+  }
+});
+
+test("keeps the warning of a long result when it returns only the last lines", async () => {
+  const commandId = await t.execute("seq 1 1500");
+  const result = async lines => (await t.call("get-command-result", { commandId, lines })).text.split("--- Output ---\n")[1];
+  await waitFor(() => result());
+  const [warning, ...output] = (await result()).split("\n");
+  assert.match(warning, /^\[Start of the output not captured/);
+  const last = output.slice(-2);
+  assert.deepEqual(last.map(line => line.trimEnd()), ["1499", "1500"]);
+  assert.equal(await result(2), `${warning}\n[Last 2 of ${output.length} lines]\n${last.join("\n")}`);
+  assert.equal(await result(output.length), [warning, ...output].join("\n"));
+});
+
+test("counts a line that only looks like the warning", async () => {
+  const warning = "[Start of the output not captured. The text below may include earlier content of the pane]";
+  const commandId = await t.execute(`printf '%s\\nb\\nc\\n' '${warning}'`);
+  await t.finished(commandId);
+  const { text } = await t.call("get-command-result", { commandId, lines: 1 });
+  assert.equal(text.split("--- Output ---\n")[1], "[Last 1 of 3 lines]\nc");
+});
+
 test("accepts only a number of lines that tmux can use", async () => {
   // Beyond 2 ** 31, tmux ignores the number and captures only the visible lines
   for (const lines of ["-0", "-5", "1.5", "abc", "10abc", " ", "2147483649", "9".repeat(340)]) {
