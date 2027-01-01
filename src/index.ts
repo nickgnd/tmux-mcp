@@ -9,9 +9,16 @@ import * as tmux from "./tmux.js";
 const reply = (text: string) => ({ content: [{ type: "text" as const, text }] });
 const failure = (text: string) => ({ ...reply(text), isError: true });
 
-function formatResult(command: tmux.CommandExecution): string {
+function lastLines({ result = '', missingStart }: tmux.CommandExecution, count: number): string {
+  const lines = result.split('\n');
+  const warning = missingStart ? lines.splice(0, 1) : [];
+  if (lines.length <= count) return result;
+  return [...warning, `[Last ${count} of ${lines.length} lines]`, ...lines.slice(-count)].join('\n');
+}
+
+function formatResult(command: tmux.CommandExecution, lines?: number): string {
   if (command.status !== 'pending') {
-    return `Status: ${command.status}\nExit code: ${command.exitCode}\nCommand: ${command.command}\n\n--- Output ---\n${command.result}`;
+    return `Status: ${command.status}\nExit code: ${command.exitCode}\nCommand: ${command.command}\n\n--- Output ---\n${lines ? lastLines(command, lines) : command.result}`;
   }
   if (command.result) {
     return `Status: ${command.status}\nCommand: ${command.command}\n\n--- Message ---\n${command.result}`;
@@ -387,10 +394,11 @@ function createServer() {
     {
       description: "Get the result of an executed command. Results expire 30 minutes after completion is detected. Pending records expire 24 hours after submission or the last status check. Expiry never stops a command.",
       inputSchema: z.object({
-        commandId: z.string().describe("ID of the executed command")
+        commandId: z.string().describe("ID of the executed command"),
+        lines: z.number().int().min(1).optional().describe("Return only this many lines from the end of the output. Default: all of them. The rest is kept, so you can ask again")
       })
     },
-    async ({ commandId }) => {
+    async ({ commandId, lines }) => {
       try {
         // Check and update command status
         const command = await tmux.checkCommandStatus(commandId);
@@ -399,7 +407,7 @@ function createServer() {
           return failure(`Command not found: ${commandId}`);
         }
 
-        return reply(formatResult(command));
+        return reply(formatResult(command, lines));
       } catch (error) {
         return failure(`Error retrieving command result: ${error}`);
       }
